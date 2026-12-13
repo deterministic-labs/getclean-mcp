@@ -1,0 +1,10 @@
+# The image is built from these files alone. Everything else stays out of the build context,
+# so no local file such as .env, node_modules or a build output can reach the image.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!tsconfig.build.json
+!src
+**/.DS_Store

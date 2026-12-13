@@ -1,0 +1,10 @@
+[
+  "fetch_contents",
+  "fetch_contents_batch",
+  "fill_schema",
+  "highlight_contents",
+  "search",
+  "search_batch",
+  "summarize_contents",
+  "upload_contents"
+]

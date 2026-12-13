@@ -1,0 +1,41 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "ai.getclean/getclean",
+  "title": "getclean",
+  "description": "The data layer for research agents: sources in their own words, each passage with its place.",
+  "version": "0.1.0",
+  "websiteUrl": "https://getclean.ai",
+  "repository": {
+    "url": "https://github.com/deterministic-labs/getclean-mcp",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.getclean.ai/mcp"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "getclean-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "GETCLEAN_API_KEY",
+          "description": "Your getclean API key, from app.getclean.ai.",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "GETCLEAN_UPLOAD_DIRS",
+          "description": "The folders from which parse_file may read a file, each by its whole path.",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
