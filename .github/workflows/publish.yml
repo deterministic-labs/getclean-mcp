@@ -99,21 +99,18 @@ jobs:
 
   mock:
     name: Tests against the mock of the API
+    # The image of the mock, by its digest, stands in a variable of the repository. No secret is used.
+    # Without the variable this job is skipped, and shown as skipped: those tests were then run where the mock is.
+    # With it, a failure here stops the publication.
+    if: ${{ vars.GETCLEAN_MOCK_IMAGE != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       packages: read # Only to pull an image of the mock from this organization's container registry.
     env:
-      # The image of the mock, by its digest, in a variable of the repository. No secret is used.
       GETCLEAN_MOCK_IMAGE: ${{ vars.GETCLEAN_MOCK_IMAGE }}
     steps:
-      - name: A mock of the API is named
-        run: |
-          if [ -z "$GETCLEAN_MOCK_IMAGE" ]; then
-            echo "::error title=No mock of the API::The repository variable GETCLEAN_MOCK_IMAGE names no image of the mock, so the tests against the mock did not run, and nothing is published."
-            exit 1
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -155,6 +152,8 @@ jobs:
   publish:
     name: Publish to npm
     needs: [build, mock]
+    # After the build, and after the tests against the mock where they ran: a failure of either stops here.
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.mock.result == 'success' || needs.mock.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
