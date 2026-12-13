@@ -35,7 +35,11 @@ describe("after a call has ended", () => {
     expect(await call()).toContain("req_test");
     for (let warm = 0; warm < 500; warm++) await call();
     const before = await heapInUse();
-    for (let round = 0; round < 200; round++) await Promise.all(Array.from({ length: 100 }, call));
+    for (let round = 0; round < 200; round++) {
+      await Promise.all(Array.from({ length: 100 }, call));
+      // A turn of the event loop, as each request from the network is one.
+      await new Promise(resolve => setImmediate(resolve));
+    }
     const left = (await heapInUse()) - before;
     console.log(`20,000 calls left ${left.toFixed(1)} MB behind`);
     expect(left).toBeLessThan(8);

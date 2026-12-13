@@ -320,7 +320,7 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
       return response;
     },
   });
-  const handler = createMcpHandler(() => buildServer({ door: "remote", api, version: VERSION, caller: perRequest.getStore()?.caller }), {
+  const handler = createMcpHandler(() => buildServer({ door: "remote", api, version: VERSION, caller: perRequest.getStore()?.caller, now }), {
     maxRequestBodySize: MAX_BODY,
   });
   const running = new Running();
