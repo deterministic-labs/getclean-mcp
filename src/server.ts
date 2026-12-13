@@ -6,7 +6,7 @@ import thirdParty from "./generated/third-party.json" with { type: "json" };
 import toolList from "./generated/tool-list.json" with { type: "json" };
 import { shapeProblem, shapeResponse, type Shaped } from "./result.js";
 import toolMapJson from "./tool-map.json" with { type: "json" };
-import type { Door, Json, JsonObject, Marks, Tool, ToolDefinition, ToolMap } from "./types.js";
+import { timeLimit, type Door, type Json, type JsonObject, type Marks, type Tool, type ToolDefinition, type ToolMap } from "./types.js";
 import { checkArguments, INVALID_FIELD, invalidField } from "./validate.js";
 
 export const toolMap = toolMapJson as unknown as ToolMap;
@@ -53,16 +53,18 @@ export function buildServer(settings: ServerSettings): Server {
     const args = (request.params.arguments ?? {}) as JsonObject;
     const violations = checkArguments(args, entry.definition.inputSchema, toolMap.server_texts);
     if (violations.length > 0) return result(shapeProblem(invalidField(violations), toolMap));
-    const deadline = AbortSignal.any([context.mcpReq.signal, AbortSignal.timeout((settings.callSeconds ?? CALL_SECONDS) * 1000)]);
+    const deadline = timeLimit((settings.callSeconds ?? CALL_SECONDS) * 1000, context.mcpReq.signal);
     try {
       const response = await settings.api.call(entry.tool, args, settings.caller, {
-        signal: deadline,
+        signal: deadline.signal,
         now: (settings.now ?? Date.now)(),
         uploadDirs: settings.uploadDirs ?? [],
       });
       return result(shapeResponse(entry.tool, response, marks, toolMap));
     } catch (error) {
-      return result(shapeFailure(error, deadline.aborted));
+      return result(shapeFailure(error, deadline.signal.aborted));
+    } finally {
+      deadline.done();
     }
   });
 

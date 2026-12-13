@@ -15,6 +15,17 @@ export function own<T>(object: { [name: string]: T } | undefined, name: string):
   return object !== undefined && Object.hasOwn(object, name) ? object[name] : undefined;
 }
 
+/**
+ * A time limit for one piece of work: a signal that ends after the time, alone or together with other signals,
+ * and `done`, which drops the timer as soon as the work has ended. A limit whose timer is left to run keeps a part
+ * of each piece of work until its time is over, and a server with many calls grows by all of them.
+ */
+export function timeLimit(ms: number, ...also: AbortSignal[]): { signal: AbortSignal; done: () => void } {
+  const own = new AbortController();
+  const timer = setTimeout(() => own.abort(new DOMException("The time limit is over.", "TimeoutError")), ms);
+  return { signal: also.length > 0 ? AbortSignal.any([own.signal, ...also]) : own.signal, done: () => clearTimeout(timer) };
+}
+
 export type Door = "remote" | "local";
 
 export interface Tool {

@@ -7,6 +7,7 @@
 // the network. The issuer's own name stays what a token's `iss` and the metadata's `issuer` are compared with.
 import { createRemoteJWKSet, customFetch, decodeProtectedHeader, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey, type RemoteJWKSet } from "jose";
 import { isLoopback, StartError } from "./remote-settings.js";
+import { timeLimit } from "./types.js";
 
 /** The only algorithms a token may be signed with. */
 export const ALGORITHMS = ["ES256", "RS256"];
@@ -244,16 +245,19 @@ export class TokenCheck {
    */
   private async loadMetadata(): Promise<IssuerMetadata> {
     let document: unknown;
+    const limit = timeLimit(TIMEOUT_MS);
     try {
       const response = await this.settings.fetch(this.settings.metadataUrl ?? metadataAddress(this.settings.issuer), {
         headers: { accept: "application/json" },
         redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: limit.signal,
       });
       if (response.status === 200) document = await response.json();
       else await response.body?.cancel();
     } catch {
       document = undefined;
+    } finally {
+      limit.done();
     }
     if (!isPlainObject(document)) throw new StartError(this.settings.metadataUrl === undefined ? "MCP_ISSUER" : "MCP_ISSUER_METADATA_URL", "unreadable");
     if (document["issuer"] !== this.settings.issuer) throw new StartError("issuer", "another_issuer");
@@ -281,6 +285,8 @@ export class TokenCheck {
     const { introspectionEndpoint } = await this.issuerMetadata();
     if (introspectionEndpoint === undefined) throw new Unavailable("introspection");
     let response: Response;
+    let answer: unknown;
+    const limit = timeLimit(TIMEOUT_MS);
     try {
       response = await this.settings.fetch(introspectionEndpoint, {
         method: "POST",
@@ -291,17 +297,17 @@ export class TokenCheck {
         },
         body: new URLSearchParams({ token, token_type_hint: "access_token" }).toString(),
         redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: limit.signal,
       });
-    } catch {
-      throw new Unavailable("introspection");
-    }
-    if (response.status !== 200) throw new Unavailable("introspection");
-    let answer: unknown;
-    try {
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        throw new Unavailable("introspection");
+      }
       answer = await response.json();
     } catch {
       throw new Unavailable("introspection");
+    } finally {
+      limit.done();
     }
     return isPlainObject(answer) && answer["active"] === true;
   }
