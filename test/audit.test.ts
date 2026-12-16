@@ -272,6 +272,6 @@ describe("what the first gates did not hold", () => {
   it("the frozen words are as they were approved", () => {
     const words = JSON.stringify({ instructions: map.instructions, server_texts: map.server_texts, tools: map.tools.map(entry => [entry.name, entry.title, entry.description, entry.arguments]), names: map.operation_names, short: map.short_form });
     // This digest changes only when a word was changed on purpose. Then it is set anew here.
-    expect(createHash("sha256").update(words).digest("hex")).toBe("295995948eb3509b9801bfa1ba4d7edf7d47a722bad0a19a459655588876e7df");
+    expect(createHash("sha256").update(words).digest("hex")).toBe("5c49a63a7ec52e2c3b863ac0d3b40fa8fc4dfbc05623f281bca535f0387f70fa");
   });
 });
