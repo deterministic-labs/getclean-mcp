@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "ai.getclean/getclean",
   "title": "getclean",
-  "description": "The data layer for research agents: sources in their own words, each passage with its place.",
+  "description": "The data layer for research agents.",
   "version": "0.1.1",
   "websiteUrl": "https://getclean.ai",
   "repository": {

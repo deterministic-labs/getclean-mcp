@@ -2,7 +2,11 @@
 
 The MCP server of getclean, the data layer for research agents. A product of [Deterministic Labs](https://deterministiclabs.ai).
 
-It gives an agent in a chat product or in a coding agent 19 tools for a whole research run: find sources, read a source, read the part it needs, find the lines that answer, get the exact place of a quote, see what changed between 2 versions, and read a long document to its end. Each tool returns the source's own words with the place of each passage, and says first what happened at the source. So each claim of a report can be traced to its line.
+You ask your AI. Your AI asks getclean. It finds the sources, reads them, and gives your AI the exact noise-free parts it needs, so you can trace every claim back to its line.
+
+Give it a question, an address or a file. It finds sources on the web and on premium and specialist datasources, reads pages and documents, and returns exactly what a source says and where it says it: the section, the block, the printed page, the cell of a table.
+
+The server gives an agent in a chat product or in a coding agent the tools for a whole research run: find sources, read a source, read the part it needs, find the lines that answer, get the exact place of a quote, see what changed between 2 versions, and read a long document to its end.
 
 ## Connect
 
@@ -12,7 +16,7 @@ It gives an agent in a chat product or in a coding agent 19 tools for a whole re
 https://mcp.getclean.ai/mcp
 ```
 
-The host lists the tools at once. At the first call it opens the sign in page, where you read what the agent is allowed to do and approve it once.
+The host asks you to sign in once. On the sign in page you read what the agent is allowed to do, and you approve it. [mcp.getclean.ai](https://mcp.getclean.ai) has the way to add the address in each host.
 
 **On your own machine.** In a host that starts a server as a program:
 
