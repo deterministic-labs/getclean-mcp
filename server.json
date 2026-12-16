@@ -3,7 +3,7 @@
   "name": "ai.getclean/getclean",
   "title": "getclean",
   "description": "The data layer for research agents: sources in their own words, each passage with its place.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "websiteUrl": "https://getclean.ai",
   "repository": {
     "url": "https://github.com/deterministic-labs/getclean-mcp",
@@ -19,7 +19,7 @@
     {
       "registryType": "npm",
       "identifier": "getclean-mcp",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "transport": {
         "type": "stdio"
       },

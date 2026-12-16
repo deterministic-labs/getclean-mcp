@@ -74,7 +74,7 @@ Each tool is one operation of the API's contract, `contract/openapi.yaml`. A too
 
 ## Versioning
 
-This is getclean-mcp 0.1.0, built against version 1.0.3 of the getclean API contract. The package's version starts at 0.1.0 and moves to 1.0.0 with the service's first release. A tool's name, its arguments and the form of its result change only by addition within a major version.
+This is getclean-mcp 0.1.1, built against version 1.0.3 of the getclean API contract. The package's version starts at 0.1.0 and moves to 1.0.0 with the service's first release. A tool's name, its arguments and the form of its result change only by addition within a major version.
 
 ## Links
 

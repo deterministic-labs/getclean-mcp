@@ -1,6 +1,6 @@
 {
   "name": "getclean-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The MCP server of getclean, the data layer for research agents.",
   "homepage": "https://getclean.ai",
   "author": {

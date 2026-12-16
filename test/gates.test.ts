@@ -124,3 +124,14 @@ describe("the tool list keeps the hosts' limits", () => {
     expect(bytes(remote)).toBeLessThanOrEqual(36000);
   });
 });
+
+describe("the version", () => {
+  const text = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
+  const version = (JSON.parse(text("package.json")) as { version: string }).version;
+  it("is the same in the package, in the registry's entry, on the package's page and at the head of the changelog", () => {
+    const entry = JSON.parse(text("server.json")) as { version: string; packages: { version: string }[] };
+    expect([entry.version, ...entry.packages.map(one => one.version)]).toEqual([version, version]);
+    expect(text("README.md")).toContain(`This is getclean-mcp ${version}, `);
+    expect(/^## (\S+) - \d{4}-\d{2}-\d{2}$/m.exec(text("CHANGELOG.md"))?.[1]).toBe(version);
+  });
+});
