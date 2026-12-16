@@ -521,10 +521,13 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
       record.answer = "too_many_requests";
       return new Response(null, { status: 429, headers: { "retry-after": String(wait) } });
     }
-    const tag = `"${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}"`;
+    // A weak tag: it names the content and not its bytes on the wire, so it stays true where a front compresses the answer.
+    const tag = `W/"${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}"`;
     const headers = { ...given, etag: tag };
-    const known = request.headers.get("if-none-match")?.split(",").map(one => one.trim().replace(/^W\//, "")) ?? [];
-    if (known.includes(tag) || known.includes("*")) return new Response(null, { status: 304, headers });
+    // A tag that comes back is held against this one by what it names, whether it is written as weak or not.
+    const named = (one: string): string => one.trim().replace(/^W\//, "");
+    const known = request.headers.get("if-none-match")?.split(",").map(named) ?? [];
+    if (known.includes(named(tag)) || known.includes("*")) return new Response(null, { status: 304, headers });
     return new Response(method === "HEAD" ? null : (bytes as unknown as BodyInit), { status: 200, headers });
   }
 

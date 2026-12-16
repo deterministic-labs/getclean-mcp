@@ -123,8 +123,10 @@ describe("the server's card", () => {
       "cache-control": "public, max-age=3600",
     });
     const text = await answer.text();
-    expect(answer.headers.get("etag")).toBe(`"${createHash("sha256").update(text).digest("hex").slice(0, 32)}"`);
-    for (const sent of [answer.headers.get("etag")!, `W/${answer.headers.get("etag")}`, `"other", ${answer.headers.get("etag")}`, "*"]) {
+    // The tag is a weak one: it names the content, so it stays true where a front compresses the answer.
+    const strong = `"${createHash("sha256").update(text).digest("hex").slice(0, 32)}"`;
+    expect(answer.headers.get("etag")).toBe(`W/${strong}`);
+    for (const sent of [answer.headers.get("etag")!, strong, `"other", ${answer.headers.get("etag")}`, `W/"other", ${strong}`, "*"]) {
       const again = await ask(CARD, { headers: { "if-none-match": sent } });
       expect([again.status, again.headers.get("etag"), await again.text()], sent).toEqual([304, answer.headers.get("etag"), ""]);
     }

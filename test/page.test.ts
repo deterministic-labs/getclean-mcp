@@ -46,7 +46,7 @@ describe("the page at the door's own address", () => {
     expect(html.startsWith("<!doctype html>\n<html lang=\"en\">")).toBe(true);
     expect(html.trimEnd().endsWith("</html>")).toBe(true);
     const tag = first.headers.get("etag")!;
-    expect(tag).toMatch(/^"[0-9a-f]{32}"$/);
+    expect(tag).toMatch(/^W\/"[0-9a-f]{32}"$/);
     const again = await ask("/", { headers: { ...BROWSER, "if-none-match": tag } }, theDoor);
     expect(again.status).toBe(304);
     expect(await again.text()).toBe("");
