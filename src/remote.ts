@@ -318,8 +318,7 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     fetch: outbound,
     now,
   });
-  const limit = new MinuteLimit(settings.anonymousPerMinute ?? 120, now);
-  // The card and the icon's pictures have a count of their own, so that a host's fetches of them take nothing from its calls.
+  // What the door answers to anyone, the card and the icon's pictures, is counted for each address.
   const fixedLimit = new MinuteLimit(settings.anonymousPerMinute ?? 120, now);
   const cardPath = `${mcpPath}${CARD_SUFFIX}`;
   /**
@@ -433,8 +432,11 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     }
     if (credential.kind === "none") {
       record.auth = "none";
-      const wait = limit.take(clientAddress(request, connection));
-      if (wait !== undefined) return ownError(record, 429, "too_many_requests", { "retry-after": String(wait) });
+      // Every tool needs an account. So a request of the protocol without a credential is refused at once, before its
+      // body is read, and a host learns from the refusal where to sign in: it need not wait for a tool call to find out.
+      // A request by another method is left to the protocol, which names the method it takes.
+      if (request.method.toUpperCase() === "POST") return needsCredential();
+      return serve(request, undefined, state);
     }
     let token: CheckedToken | undefined;
     if (credential.kind === "token") {
@@ -458,7 +460,6 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     const messages = parsed ? messagesOf(parsed.value) : [];
     note(record, messages, Array.isArray(parsed?.value));
     const calls = messages.filter(message => message.method === "tools/call");
-    if (credential.kind === "none") return calls.length > 0 ? needsCredential() : serve(request, parsed, state);
     if (credential.kind === "key") {
       record.auth = "key";
       return serve(request, parsed, state, keyCaller(credential.value));

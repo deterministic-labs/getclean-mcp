@@ -211,83 +211,103 @@ describe("the document and the routes", () => {
 });
 
 describe("a request without a credential", () => {
-  it("lists the tools and answers server/discover, in both eras of the protocol", async () => {
+  it("is refused with 401, the document's address and the 8 scopes, whatever it asks and in both eras, and nothing is called", async () => {
     const theDoor = door();
-    for (const era of ["legacy", "modern"] as const) {
-      const client = await connect(theDoor, era);
-      expect(client.getProtocolEra()).toBe(era);
-      const listed = (await client.listTools()).tools;
-      expect(listed.map(tool => tool.name), era).toEqual(toolMap.tools.filter(tool => tool.doors.includes("remote")).map(tool => tool.name));
-      await expect(client.callTool(call("get_prices_and_limits")), `${era}: a tool call is refused to a host that has not signed in`).rejects.toThrow();
-    }
-    const discover = await theDoor.fetch(post(modern("server/discover")));
-    expect(discover.status).toBe(200);
-    expect(JSON.stringify(await discover.json())).toContain('"getclean"');
-    expect(apiCalls()).toEqual([]);
-  });
-  it("answers a tool call with 401, the document's address and the 8 scopes, no error code, and calls no API", async () => {
-    const theDoor = door();
-    for (const body of [legacy("tools/call", call("get_prices_and_limits")), modern("tools/call", call("get_prices_and_limits"))]) {
+    const asked = [
+      legacy("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } }),
+      legacy("tools/list"),
+      legacy("tools/call", call("get_prices_and_limits")),
+      modern("server/discover"),
+      modern("tools/list"),
+      modern("tools/call", call("get_prices_and_limits")),
+      [legacy("tools/list", undefined, 1), legacy("tools/call", call("get_prices_and_limits"), 2)],
+    ];
+    for (const body of asked) {
       const answer = await theDoor.fetch(post(body));
-      expect(answer.status).toBe(401);
+      expect(answer.status, JSON.stringify(body).slice(0, 60)).toBe(401);
       expect(answer.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${DOCUMENT}", scope="${ALL_SCOPES}"`);
       expect(await answer.text()).toBe("");
     }
     expect(apiCalls()).toEqual([]);
+    expect(sent, "no issuer is asked either").toEqual([]);
+    expect(lines.at(-1)).toMatchObject({ route: "mcp", auth: "none", status: 401 });
+    expect(lines.at(-1)!.method, "the request's body was not read").toBeUndefined();
   });
-  it("answers a batch that holds a tool call with 401 as a whole", async () => {
-    const answer = await door().fetch(post([legacy("tools/list", undefined, 1), legacy("tools/call", call("get_prices_and_limits"), 2)]));
-    expect(answer.status).toBe(401);
-    expect(apiCalls()).toEqual([]);
+  it("is refused before its body is read: a body that is no JSON gets the same 401", async () => {
+    const answer = await door().fetch(new Request(PUBLIC, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: "{ not json" }));
+    expect([answer.status, answer.headers.get("www-authenticate")]).toEqual([401, `Bearer resource_metadata="${DOCUMENT}", scope="${ALL_SCOPES}"`]);
   });
-  it("ignores a token in the query string: a tool call is still 401 without an error code, and a list is served", async () => {
+  it("by another method than POST is left to the protocol, which names the method it takes", async () => {
+    const answer = await door().fetch(new Request(PUBLIC, { headers: { accept: "text/event-stream" } }));
+    expect([answer.status, answer.headers.get("allow")]).toEqual([405, "POST"]);
+  });
+  it("ignores a token in the query string: the request is 401 without an error code, and the token is never checked", async () => {
     const theDoor = door();
     const good = await mint();
-    const answer = await theDoor.fetch(post(legacy("tools/call", call("get_prices_and_limits")), {}, `/mcp?access_token=${good}`));
-    expect(answer.status).toBe(401);
-    expect(answer.headers.get("www-authenticate")).not.toContain("error=");
-    expect((await theDoor.fetch(post(legacy("tools/list"), {}, "/mcp?access_token=not-a-token"))).status).toBe(200);
+    for (const [method, query] of [["tools/call", good], ["tools/list", "not-a-token"]] as const) {
+      const answer = await theDoor.fetch(post(legacy(method, method === "tools/call" ? call("get_prices_and_limits") : undefined), {}, `/mcp?access_token=${query}`));
+      expect(answer.status).toBe(401);
+      expect(answer.headers.get("www-authenticate")).not.toContain("error=");
+    }
     expect(sent.filter(entry => entry.url.startsWith("https://auth.test/")), "the token was never checked, so never read").toEqual([]);
   });
   it("takes a scheme other than Bearer as no credential", async () => {
     const theDoor = door();
-    const call401 = await theDoor.fetch(post(legacy("tools/call", call("get_prices_and_limits")), { authorization: `Basic ${btoa("a:b")}` }));
-    expect(call401.status).toBe(401);
-    expect(call401.headers.get("www-authenticate")).not.toContain("error=");
-    expect((await theDoor.fetch(post(legacy("tools/list"), { authorization: "DPoP x.y.z" }))).status).toBe(200);
+    for (const authorization of [`Basic ${btoa("a:b")}`, "DPoP x.y.z"]) {
+      const answer = await theDoor.fetch(post(legacy("tools/list"), { authorization }));
+      expect(answer.status, authorization).toBe(401);
+      expect(answer.headers.get("www-authenticate")).not.toContain("error=");
+    }
   });
 });
 
-describe("the limit on requests without a credential", () => {
+describe("a host that has a credential", () => {
+  it("is given the list of the tools and server/discover in both eras, by a token and by a key, and no API is called for it", async () => {
+    const theDoor = door();
+    for (const bearer of [await mint(), fresh("gc-")]) {
+      for (const era of ["legacy", "modern"] as const) {
+        const client = await connect(theDoor, era, bearer);
+        expect(client.getProtocolEra()).toBe(era);
+        expect((await client.listTools()).tools.map(tool => tool.name), era).toEqual(toolMap.tools.filter(tool => tool.doors.includes("remote")).map(tool => tool.name));
+      }
+      const discover = await theDoor.fetch(post(modern("server/discover"), { authorization: `Bearer ${bearer}` }));
+      expect(discover.status).toBe(200);
+      expect(JSON.stringify(await discover.json())).toContain('"getclean"');
+    }
+    expect(apiCalls()).toEqual([]);
+  });
+});
+
+describe("the count of what the door answers to anyone: its page, its card and its pictures", () => {
+  const card = (theDoor: RemoteDoor, address: string, headers: Record<string, string> = {}) => theDoor.fetch(new Request("https://mcp.test/mcp/server-card", { headers }), { address });
   it("allows the number in a minute for one address, then answers 429 with Retry-After, and counts each address apart", async () => {
     let clock = 1_800_000_000_000;
     const theDoor = door({ anonymousPerMinute: 3, now: () => clock });
-    const list = (address: string, headers: Record<string, string> = {}) => theDoor.fetch(post(legacy("tools/list"), headers), { address });
-    for (let index = 0; index < 3; index++) expect((await list("198.51.100.1")).status).toBe(200);
+    for (let index = 0; index < 3; index++) expect((await card(theDoor, "198.51.100.1")).status).toBe(200);
     clock += 20_000;
-    const refused = await list("198.51.100.1");
-    expect(refused.status).toBe(429);
-    expect(refused.headers.get("retry-after")).toBe("40");
-    expect((await refused.json()) as JsonObject).toEqual({ jsonrpc: "2.0", error: { code: -32000, message: DOOR_TEXTS.too_many_requests }, id: null });
-    expect(lines.at(-1)).toMatchObject({ status: 429, answer: "too_many_requests" });
-    expect((await list("198.51.100.2")).status).toBe(200);
-    expect((await list("198.51.100.1", { authorization: `Bearer ${fresh("key-")}` })).status, "a request with a credential is not counted").toBe(200);
+    const refused = await card(theDoor, "198.51.100.1");
+    expect([refused.status, refused.headers.get("retry-after"), await refused.text()]).toEqual([429, "40", ""]);
+    expect(lines.at(-1)).toMatchObject({ route: "card", status: 429, answer: "too_many_requests" });
+    expect((await card(theDoor, "198.51.100.2")).status).toBe(200);
+    const refusedCall = await theDoor.fetch(post(legacy("tools/list")), { address: "198.51.100.1" });
+    expect(refusedCall.status, "a request of the protocol without a credential is not counted: it is refused as ever").toBe(401);
+    expect((await theDoor.fetch(post(legacy("tools/list"), { authorization: `Bearer ${fresh("key-")}` }), { address: "198.51.100.1" })).status, "nor is one with a credential").toBe(200);
     clock += 40_000;
-    expect((await list("198.51.100.1")).status).toBe(200);
+    expect((await card(theDoor, "198.51.100.1")).status).toBe(200);
   });
   it("reads the address from X-Forwarded-For only when it is told to trust the proxy", async () => {
     const clock = 1_800_000_000_000;
     for (const trustProxy of [false, true]) {
       const theDoor = door({ anonymousPerMinute: 1, now: () => clock, trustProxy });
-      const first = await theDoor.fetch(post(legacy("tools/list"), { "x-forwarded-for": "203.0.113.1" }), { address: "10.0.0.1" });
-      const second = await theDoor.fetch(post(legacy("tools/list"), { "x-forwarded-for": "203.0.113.2" }), { address: "10.0.0.1" });
+      const first = await card(theDoor, "10.0.0.1", { "x-forwarded-for": "203.0.113.1" });
+      const second = await card(theDoor, "10.0.0.1", { "x-forwarded-for": "203.0.113.2" });
       expect([first.status, second.status], `trust ${trustProxy}`).toEqual(trustProxy ? [200, 200] : [200, 429]);
     }
   });
   it("counts by the entry that the front wrote, the last one, so a visitor who writes an entry of his own does not escape the limit", async () => {
     const clock = 1_800_000_000_000;
     const theDoor = door({ anonymousPerMinute: 1, now: () => clock, trustProxy: true });
-    const from = (header: string) => theDoor.fetch(post(legacy("tools/list"), { "x-forwarded-for": header }), { address: "10.0.0.1" });
+    const from = (header: string) => card(theDoor, "10.0.0.1", { "x-forwarded-for": header });
     expect((await from("198.51.100.1, 203.0.113.5")).status).toBe(200);
     expect((await from("198.51.100.2, 203.0.113.5")).status, "the same visitor under another name of his own").toBe(429);
     expect((await from("198.51.100.1, 203.0.113.6")).status, "another visitor who writes the first one's name").toBe(200);
@@ -643,9 +663,11 @@ describe("the origin", () => {
       expect((await answer.json()) as JsonObject).toEqual({ jsonrpc: "2.0", error: { code: -32000, message: DOOR_TEXTS.origin_not_allowed }, id: null });
     }
     expect(sent, "a refused origin asks no issuer").toEqual([]);
-    const allowed = await theDoor.fetch(post(legacy("tools/list"), { origin: ALLOWED_ORIGIN }));
+    const key = { authorization: `Bearer ${fresh("gc-")}` };
+    const allowed = await theDoor.fetch(post(legacy("tools/list"), { origin: ALLOWED_ORIGIN, ...key }));
     expect(allowed.status).toBe(200);
-    expect((await theDoor.fetch(post(legacy("tools/list")))).status, "no origin, as from a host that is no browser").toBe(200);
+    expect((await theDoor.fetch(post(legacy("tools/list"), key))).status, "no origin, as from a host that is no browser").toBe(200);
+    expect((await theDoor.fetch(post(legacy("tools/list"), { origin: "https://evil.test" }))).status, "an origin outside the list is refused before a missing credential is").toBe(403);
   });
 });
 
@@ -661,7 +683,9 @@ describe("the log", () => {
     await (await connect(theDoor, "legacy", key)).callTool(call("get_prices_and_limits"));
     const refusedToken = await mint({ claims: { aud: "https://api.test" } });
     await (await theDoor.fetch(post(legacy("tools/list"), { authorization: `Bearer ${refusedToken}` }))).text();
-    await (await theDoor.fetch(post(legacy("Bearer-text-of-a-client")))).text();
+    await (await theDoor.fetch(post(legacy("tools/list")))).text();
+    expect(lines.at(-1), "a request without a credential has its line too, with no method, since its body is not read").toMatchObject({ auth: "none", status: 401 });
+    await (await theDoor.fetch(post(legacy("Bearer-text-of-a-client"), { authorization: `Bearer ${key}` }))).text();
     const searched = lines.find(line => line.tool === "web_search")!;
     expect(searched).toMatchObject({ route: "mcp", http_method: "POST", method: "tools/call", auth: "token", sub: "person-1", azp: "host-1", status: 200 });
     expect(searched.request_id).toMatch(/^req_/);
@@ -700,7 +724,7 @@ describe("stopping", () => {
   // If the server ever announces changes, such a stream stays open: this test then fails, and a stop would wait for the stream.
   it("ends a stream of changes at once, since the server announces none, so a stop waits for no stream", async () => {
     const theDoor = door();
-    const listen = await theDoor.fetch(post(modern("subscriptions/listen", { notifications: { toolsListChanged: true } })));
+    const listen = await theDoor.fetch(post(modern("subscriptions/listen", { notifications: { toolsListChanged: true } }), { authorization: `Bearer ${fresh("gc-")}` }));
     expect(listen.status).toBe(200);
     expect(listen.headers.get("content-type")).toMatch(/^text\/event-stream/);
     const text = await Promise.race([listen.text(), sleep(2_000).then(() => "still open")]);

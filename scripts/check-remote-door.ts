@@ -1,7 +1,7 @@
 // Starts the remote door with the command given, beside a stand-in for the issuer on this machine, and asks from
-// outside what a host meets: the health address, the server's own metadata document, the list of tools in both
-// handshakes with the protocol's own client, a tool call without a credential, and a token of the issuer.
-// Then it sends SIGTERM and expects the command to end with 0.
+// outside what a host meets: the health address, the server's own metadata document, a first request without a
+// credential in both handshakes, the list of tools in both handshakes with the protocol's own client, and a token of
+// the issuer. Then it sends SIGTERM and expects the command to end with 0.
 //
 // The command gets the door's settings in its environment: MCP_PUBLIC_URL, MCP_ISSUER, MCP_ISSUER_METADATA_URL,
 // and PORT and HOST for a command that listens on this machine itself. A container takes the 3 MCP_ settings by
@@ -10,8 +10,10 @@
 // Run: pnpm exec tsx scripts/check-remote-door.ts --url <the door's address> [--issuer-host <name>] <command> [arguments...]
 //
 // With --live and no command, it asks a door that already runs, such as a deployed one, and starts nothing:
-// the health address, the metadata document with the issuer that --issuer names, the list of tools in both
-// handshakes, a tool call without a credential, and a bearer value that is no token of the issuer.
+// the health address, the metadata document with the issuer that --issuer names, a first request without a
+// credential in both handshakes, the list of tools in both handshakes, and a bearer value that is no token of the issuer.
+// A door checks an API key only when a tool is called, by the API. So the list is asked for with a value in the form
+// of a key, which is no key of anyone.
 // Run: pnpm exec tsx scripts/check-remote-door.ts --url <the door's address> --live --issuer <the issuer's name>
 //
 // --public-url <address> names what the door calls itself, its MCP_PUBLIC_URL, where that differs from the address
@@ -123,19 +125,29 @@ try {
     const document = await fetch(`${door.origin}/.well-known/oauth-protected-resource/mcp`).then(answer => answer.json() as Promise<Record<string, unknown>>);
     check("the metadata document names this address as the resource and the issuer as its authorization server", document["resource"] === publicUrl && JSON.stringify(document["authorization_servers"]) === JSON.stringify([ISSUER]), document);
 
+    // What a host sends first, in each handshake. Without a credential the door refuses it and says where to sign in.
+    const envelope = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "check-remote-door", version: "1.0.0" }, "io.modelcontextprotocol/clientCapabilities": {} };
+    const first = {
+      current: () => fetch(askedAt, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "server/discover" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "server/discover", params: { _meta: envelope } }) }),
+      older: () => post({ method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "check-remote-door", version: "1.0.0" } } }),
+    };
+    for (const mode of ["current", "older"] as const) {
+      const anonymous = await first[mode]();
+      const challenge = anonymous.headers.get("www-authenticate") ?? "";
+      await anonymous.body?.cancel();
+      check(`${mode} handshake: a first request without a credential is answered 401 with the address of the metadata document`, anonymous.status === 401 && challenge.includes(`resource_metadata="${documentAt}"`), [anonymous.status, challenge]);
+    }
+
     const expected = toolMap.tools.filter(tool => tool.doors.includes("remote")).map(tool => tool.name);
     for (const mode of ["current", "older"] as const) {
       const client = new Client({ name: "check-remote-door", version: "1.0.0" }, mode === "current" ? { versionNegotiation: { mode: { pin: "2026-07-28" } } } : {});
-      await client.connect(new StreamableHTTPClientTransport(new URL(askedAt)));
+      await client.connect(new StreamableHTTPClientTransport(new URL(askedAt), { requestInit: { headers: { authorization: "Bearer check-remote-door-no-key-of-anyone" } } }));
       const names = (await client.listTools()).tools.map(tool => tool.name);
       await client.close();
-      check(`${mode} handshake: the tools are the tool map's ${expected.length} of the remote door, listed without a credential`, JSON.stringify(names) === JSON.stringify(expected), names);
+      check(`${mode} handshake: the tools are the tool map's ${expected.length} of the remote door, listed for a credential`, JSON.stringify(names) === JSON.stringify(expected), names);
     }
 
     const call = { method: "tools/call", params: { name: "get_prices_and_limits", arguments: {} } };
-    const anonymous = await post(call);
-    const challenge = anonymous.headers.get("www-authenticate") ?? "";
-    check("a tool call without a credential is answered 401 with the address of the metadata document", anonymous.status === 401 && challenge.includes(`resource_metadata="${documentAt}"`), [anonymous.status, challenge]);
 
     // A token that this issuer did not sign. On a door that runs for real, no other token can be made here.
     const stranger = await post({ method: "tools/list" }, await token());
