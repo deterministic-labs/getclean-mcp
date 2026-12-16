@@ -66,6 +66,9 @@ function render(tree: Node, source: string): { page: string; spans: Span[]; raw:
   let page = "";
   const spans: Span[] = [];
   const raw: RawLine[] = [];
+  // A footnote's own text stands at the end of the page, in the order in which the text first points to each one.
+  const notes = new Map<string, Node>();
+  const pointedTo: string[] = [];
   const inside = (open: string, node: Node, close: string, depth: number): void => {
     page += open;
     for (const child of node.children ?? []) write(child, depth + 1);
@@ -85,7 +88,10 @@ function render(tree: Node, source: string): { page: string; spans: Span[]; raw:
       case "tableCell": inside("<td>", node, "</td>", depth); break;
       case "link": case "linkReference": inside('<a href="#">', node, "</a>", depth); break;
       case "image": case "imageReference": page += `<img alt="${escaped(node.alt ?? "")}">`; break;
-      case "footnoteReference": page += "<sup>n</sup>"; break;
+      case "footnoteReference":
+        page += "<sup>n</sup>";
+        if (node.identifier !== undefined && !pointedTo.includes(node.identifier)) pointedTo.push(node.identifier);
+        break;
       case "text": page += escaped(node.value ?? ""); break;
       case "inlineCode": page += `<code>${escaped(node.value ?? "")}</code>`; break;
       case "code": page += `<pre><code>${escaped(node.value ?? "")}\n</code></pre>\n`; break;
@@ -111,13 +117,26 @@ function render(tree: Node, source: string): { page: string; spans: Span[]; raw:
         if (node.position?.start.column === 1 || lines.length > 1) page += "\n";
         break;
       }
-      // What a reader's program writes nothing for at the place where it stands.
-      case "definition": case "footnoteDefinition": case "yaml": break;
+      // What a reader's program writes nothing for at the place where it stands. The first footnote of a label is the one that counts.
+      case "footnoteDefinition":
+        if (node.identifier !== undefined && !notes.has(node.identifier)) notes.set(node.identifier, node);
+        break;
+      case "definition": case "yaml": break;
       default: inside("", node, "", depth);
     }
     if (node.position && node.type !== "root") spans.push({ from, to: page.length, start: offsetOf(node.position.start), end: offsetOf(node.position.end), raw: node.type === "html" });
   };
   write(tree, 0);
+  // The footnotes that the text points to, and those that such a footnote points to in its turn.
+  page += "<section><ol>\n";
+  for (let index = 0; index < pointedTo.length; index++) {
+    const note = notes.get(pointedTo[index]!);
+    if (!note?.position) continue;
+    const from = page.length;
+    inside("<li>", note, "</li>\n", 1);
+    spans.push({ from, to: page.length, start: offsetOf(note.position.start), end: offsetOf(note.position.end), raw: false });
+  }
+  page += "</ol></section>\n";
   return { page, spans, raw };
 }
 
@@ -167,7 +186,13 @@ export function hiddenIn(text: string, kind: Kind = "page"): [number, number][] 
     if (!used.has(label) || first.has(label)) ranges.push([offsetOf(definition.position?.start), offsetOf(definition.position?.end)]);
     first.add(label);
   }
-  for (const note of notes) if (!usedNotes.has(note.identifier ?? "")) ranges.push([offsetOf(note.position?.start), offsetOf(note.position?.end)]);
+  notes.sort((a, b) => offsetOf(a.position?.start) - offsetOf(b.position?.start));
+  const firstNote = new Set<string>();
+  for (const note of notes) {
+    const label = note.identifier ?? "";
+    if (!usedNotes.has(label) || firstNote.has(label)) ranges.push([offsetOf(note.position?.start), offsetOf(note.position?.end)]);
+    firstNote.add(label);
+  }
   // A comment needs a less-than sign. A text without one is not rendered at all.
   if (text.includes("<")) {
     const { page, spans, raw } = render(tree, text);

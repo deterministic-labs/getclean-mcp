@@ -118,6 +118,17 @@ describe("a definition, and a footnote's own text", () => {
     expect(await settled("Text.\n\n[^1]: A note that no reader sees.\n")).toBe("Text.\n\n\n");
     expect(await settled("[//]: # \"[//] words\"\n\n[a]: # (b)\n[b]: # ([a])\n\nText.\n")).toBe("\n\n\n\n\nText.\n");
   });
+  it("of a footnote that is used loses a comment in it, in any of its paragraphs and inside a table's pointer to it", async () => {
+    expect(await settled("Text[^1].\n\n[^1]: The note <!-- hidden --> shown.\n")).toBe("Text[^1].\n\n[^1]: The note  shown.\n");
+    expect(await settled("Text[^1].\n\n[^1]: The note.\n\n    <!-- hidden in its second paragraph -->\n\n    More of the note.\n")).toBe("Text[^1].\n\n[^1]: The note.\n\n    \n\n    More of the note.\n");
+    expect(await settled("| a |\n|---|\n| [^1] |\n\n[^1]: note <?hidden?> end\n")).toBe("| a |\n|---|\n| [^1] |\n\n[^1]: note  end\n");
+    // The second footnote of one label is used by nothing. And a footnote stands at the page's end, so a comment
+    // with no end in it takes the footnotes after it and not the text that follows it in the source.
+    expect(await settled("Text[^1].\n\n[^1]: first\n\n[^1]: second, hidden\n")).toBe("Text[^1].\n\n[^1]: first\n\n\n");
+    const swallowed = await settled("Text[^1] and[^2].\n\n[^1]: <div><!-- no end\n\nA paragraph after the note, shown.\n\n[^2]: the second note, hidden\n");
+    expect(swallowed).toContain("A paragraph after the note, shown.");
+    expect(swallowed).not.toMatch(/no end|hidden/);
+  });
   it("is found after a comment or an invisible character on its line, and in a text whose lines end in a carriage return and a line feed", async () => {
     expect(await settled("Text.\n\n<!-- c -->[//]: # (hidden)\n")).not.toContain("hidden");
     expect(await settled("Text.\n\n\u200b[//]: # (hidden)\n")).not.toContain("hidden");
