@@ -13,6 +13,7 @@ import { createMcpHandler, DEFAULT_MAX_REQUEST_BODY_SIZE, getOAuthProtectedResou
 import { Api, type Caller } from "./api.js";
 import { linkedIcons, pictureAt } from "./icons.js";
 import { keyCaller } from "./local.js";
+import { fontAt, page, PAGE_POLICY } from "./page.js";
 import { remoteSettings, START_TEXTS, StartError, type RemoteSettings } from "./remote-settings.js";
 import { buildServer, toolMap, toolsFor } from "./server.js";
 import { isTokenForm, TokenCheck, type CheckedToken, type Refusal, type Unreachable } from "./token.js";
@@ -62,7 +63,7 @@ export function standInResolver(apiKey: string): Resolver {
 /** One line of the log. Never a token, a key, an argument or any text of a source. */
 export interface LogLine {
   time: string;
-  route: "mcp" | "metadata" | "health" | "card" | "icon" | "none";
+  route: "mcp" | "metadata" | "health" | "card" | "icon" | "page" | "font" | "none";
   http_method: string;
   method?: string;
   tool?: string;
@@ -201,6 +202,9 @@ class Running {
   }
 }
 
+/** The header that every answer of the door has. */
+const NO_GUESS = ["x-content-type-options", "nosniff"] as const;
+
 /** Calls `done` once the body of a response has been read to its end, or cancelled. */
 function whenDone(response: Response, done: () => void): Response {
   const source = response.body;
@@ -338,6 +342,15 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
       remotes: [{ type: "streamable-http", url: settings.publicUrl, supportedProtocolVersions: SERVED_VERSIONS }],
     }),
   );
+  /** The page for a human's browser, at the door's own address. */
+  const home = new TextEncoder().encode(page({ address: settings.publicUrl, version: VERSION, versions: SERVED_VERSIONS, cardPath, documentPath }));
+  const homeHeaders = {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "public, max-age=300",
+    "content-security-policy": PAGE_POLICY,
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "x-frame-options": "DENY",
+  };
   /** The card can be read by a page in a browser, from any origin: it holds nothing that is not public. */
   const cardHeaders = {
     "content-type": CARD_TYPE,
@@ -529,7 +542,22 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     const method = request.method.toUpperCase();
     if (path === mcpPath) {
       record.route = "mcp";
+      // A human who opens the server's address in a browser asks for a page and for no stream of the protocol: the
+      // page is one step up.
+      const accept = request.headers.get("accept") ?? "";
+      if ((method === "GET" || method === "HEAD") && accept.includes("text/html") && !accept.includes("text/event-stream")) {
+        return new Response(null, { status: 303, headers: { location: "/" } });
+      }
       return mcp(request, connection, state);
+    }
+    if (path === "/") {
+      record.route = "page";
+      return fixed(request, connection, record, home, homeHeaders);
+    }
+    const font = fontAt(path);
+    if (font) {
+      record.route = "font";
+      return fixed(request, connection, record, font.bytes, { "content-type": font.type, "cache-control": "public, max-age=86400" });
     }
     if (path === documentPath) {
       record.route = "metadata";
@@ -549,7 +577,6 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
       return fixed(request, connection, record, picture.bytes, {
         "content-type": picture.type,
         "cache-control": "public, max-age=86400",
-        "x-content-type-options": "nosniff",
         // A picture in SVG is a document to a browser that opens it: it may run nothing and load nothing.
         ...(picture.type === "image/svg+xml" ? { "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" } : {}),
       });
@@ -571,6 +598,8 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
       } catch {
         response = ownError(record, 500, "internal");
       }
+      // Whatever the answer is, a browser takes its content type as the answer states it and guesses nothing.
+      response.headers.set(NO_GUESS[0], NO_GUESS[1]);
       return whenDone(response, () => {
         end();
         // A platform asks for the server's health every few seconds for as long as it runs. A good answer writes no line.
@@ -612,6 +641,7 @@ async function serveNode(door: RemoteDoor, req: IncomingMessage, res: ServerResp
     request = webRequest(req, abort.signal);
   } catch {
     res.statusCode = 400;
+    res.setHeader(...NO_GUESS);
     res.end();
     return;
   }
@@ -620,6 +650,7 @@ async function serveNode(door: RemoteDoor, req: IncomingMessage, res: ServerResp
     response = await door.fetch(request, { address: req.socket.remoteAddress });
   } catch {
     res.statusCode = 500;
+    res.setHeader(...NO_GUESS);
     res.end();
     return;
   }

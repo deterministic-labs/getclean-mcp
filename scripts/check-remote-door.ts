@@ -1,6 +1,6 @@
 // Starts the remote door with the command given, beside a stand-in for the issuer on this machine, and asks from
-// outside what a host meets: the health address, the server's own metadata document, a first request without a
-// credential in both handshakes, the list of tools in both handshakes with the protocol's own client, and a token of
+// outside what a host meets: the health address, the server's own metadata document, the page for a human's browser
+// with its type face, a first request without a credential in both handshakes, the list of tools in both handshakes with the protocol's own client, and a token of
 // the issuer. Then it sends SIGTERM and expects the command to end with 0.
 //
 // The command gets the door's settings in its environment: MCP_PUBLIC_URL, MCP_ISSUER, MCP_ISSUER_METADATA_URL,
@@ -10,8 +10,8 @@
 // Run: pnpm exec tsx scripts/check-remote-door.ts --url <the door's address> [--issuer-host <name>] <command> [arguments...]
 //
 // With --live and no command, it asks a door that already runs, such as a deployed one, and starts nothing:
-// the health address, the metadata document with the issuer that --issuer names, a first request without a
-// credential in both handshakes, the list of tools in both handshakes, and a bearer value that is no token of the issuer.
+// the health address, the metadata document with the issuer that --issuer names, the page for a human's browser
+// with its type face, a first request without a credential in both handshakes, the list of tools in both handshakes, and a bearer value that is no token of the issuer.
 // A door checks an API key only when a tool is called, by the API. So the list is asked for with a value in the form
 // of a key, which is no key of anyone.
 // Run: pnpm exec tsx scripts/check-remote-door.ts --url <the door's address> --live --issuer <the issuer's name>
@@ -124,6 +124,29 @@ try {
   if (healthy) {
     const document = await fetch(`${door.origin}/.well-known/oauth-protected-resource/mcp`).then(answer => answer.json() as Promise<Record<string, unknown>>);
     check("the metadata document names this address as the resource and the issuer as its authorization server", document["resource"] === publicUrl && JSON.stringify(document["authorization_servers"]) === JSON.stringify([ISSUER]), document);
+
+    // What a human's browser gets at the door's own address: a page that names the address to add, with a rule that
+    // lets a browser load and run the page's own parts alone. And a browser at the protocol's address is led there.
+    const asBrowser = { accept: "text/html,application/xhtml+xml" };
+    const home = await fetch(`${door.origin}/`, { headers: asBrowser });
+    const homeText = await home.text();
+    const rule = home.headers.get("content-security-policy") ?? "";
+    check(
+      "a browser at the door's own address gets the page, which names this address and has its rule for a browser",
+      home.status === 200 && home.headers.get("content-type") === "text/html; charset=utf-8" && homeText.includes(`<p class="code">${publicUrl}</p>`) && rule.startsWith("default-src 'none'; ") && home.headers.get("x-content-type-options") === "nosniff",
+      [home.status, home.headers.get("content-type"), rule, home.headers.get("x-content-type-options")],
+    );
+    const faces = [...homeText.matchAll(/url\((\/fonts\/[^)]+)\)/g)].map(match => match[1]!);
+    const served: [number, string | null][] = [];
+    for (const path of faces) {
+      const answer = await fetch(`${door.origin}${path}`);
+      await answer.body?.cancel();
+      served.push([answer.status, answer.headers.get("content-type")]);
+    }
+    check("the page's type face is served, each of its files", faces.length > 0 && served.every(([status, type]) => status === 200 && type === "font/woff2"), served);
+    const led = await fetch(askedAt, { headers: asBrowser, redirect: "manual" });
+    await led.body?.cancel();
+    check("a browser at the protocol's address is led to the page", led.status === 303 && led.headers.get("location") === "/", [led.status, led.headers.get("location")]);
 
     // What a host sends first, in each handshake. Without a credential the door refuses it and says where to sign in.
     const envelope = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "check-remote-door", version: "1.0.0" }, "io.modelcontextprotocol/clientCapabilities": {} };

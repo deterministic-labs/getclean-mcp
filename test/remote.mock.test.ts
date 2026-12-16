@@ -197,9 +197,13 @@ describe("the document and the routes", () => {
     const theDoor = door();
     expect((await theDoor.fetch(new Request("https://mcp.test/healthz"))).status).toBe(200);
     expect(sent).toEqual([]);
-    for (const path of ["/", "/mcp/", "/MCP", "/.well-known/oauth-protected-resource", "/healthz/x"]) {
+    for (const path of ["/index.html", "/mcp/", "/MCP", "/.well-known/oauth-protected-resource", "/healthz/x"]) {
       expect((await theDoor.fetch(post(legacy("tools/list"), {}, path))).status, path).toBe(404);
     }
+    // The door's own address is a page for a human's browser. It takes no request of the protocol.
+    const atThePage = await theDoor.fetch(post(legacy("tools/list"), {}, "/"));
+    expect([atThePage.status, atThePage.headers.get("allow")]).toEqual([405, "GET, HEAD"]);
+    expect(sent).toEqual([]);
   });
   it("writes no log line for a health check that is answered 200, which a platform asks every few seconds, and one for any other answer", async () => {
     const theDoor = door();

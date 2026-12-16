@@ -191,6 +191,19 @@ const ICONS: { file: string; type: string; sizes: string[]; theme?: "light" | "d
 ];
 const FAVICON = { file: "favicon.ico", type: "image/x-icon" };
 
+/** The type face of the door's page: IBM Plex, the Latin part, under the SIL Open Font License 1.1, whose text goes with it. */
+const FONTS = ["ibm-plex-sans-400.woff2", "ibm-plex-sans-500.woff2", "ibm-plex-sans-600.woff2", "ibm-plex-mono-400.woff2"];
+
+/** The style of the door's page, its type face's files in base64, and the type face's licence, for the code. */
+export function pageParts(): { style: string; fonts: { file: string; base64: string }[]; fontLicence: string } {
+  const read = (path: string) => readFileSync(resolve(root, "assets", path));
+  return {
+    style: read("page/page.css").toString("utf8"),
+    fonts: FONTS.map(file => ({ file, base64: read(`fonts/${file}`).toString("base64") })),
+    fontLicence: read("fonts/LICENSE.txt").toString("utf8"),
+  };
+}
+
 /** Each picture with its bytes in base64, for the code. */
 export function pictures(): { icons: (typeof ICONS[number] & { base64: string })[]; favicon: typeof FAVICON & { base64: string } } {
   const read = (file: string) => readFileSync(resolve(root, "assets/icons", file)).toString("base64");
@@ -207,6 +220,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const keyed = [...deriveAll().ops.values()].filter(operation => operation.idempotencyKey).map(operation => operation.id).sort();
   writeFileSync(resolve(root, "src/generated/keyed-operations.json"), JSON.stringify(keyed, null, 2) + "\n");
   writeFileSync(resolve(root, "src/generated/icons.json"), JSON.stringify(pictures(), null, 2) + "\n");
+  writeFileSync(resolve(root, "src/generated/page.json"), JSON.stringify(pageParts(), null, 2) + "\n");
   const remote = definitions.filter((_, index) => map.tools[index]!.doors.includes("remote"));
   for (const entry of definitions) console.log(`${entry.name.padEnd(22)} input schema ${String(bytes(entry.inputSchema)).padStart(5)} bytes, whole ${String(bytes(entry)).padStart(5)}`);
   console.log(`the remote door's list: ${remote.length} tools, ${bytes(remote)} bytes`);
