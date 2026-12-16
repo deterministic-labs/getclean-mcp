@@ -495,6 +495,8 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
       }
       return whenDone(response, () => {
         end();
+        // A platform asks for the server's health every few seconds for as long as it runs. A good answer writes no line.
+        if (record.route === "health" && response.status === 200) return;
         log({
           ...record,
           status: response.status,
@@ -565,6 +567,19 @@ export const KEEP_ALIVE_MS = 125_000;
 
 /** Starts the remote door on node:http with the settings of the environment. It stops on SIGTERM or SIGINT. */
 export async function serveRemote(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  // A stop can be asked for at any moment, also while the start still reads the issuer's metadata. Where the server
+  // is the first process of its container, a signal that nothing listens for is ignored. So both signals are listened
+  // for before the first wait. Until the server listens, nothing is in work, and a stop ends the process at once.
+  let stopping = false;
+  let stopServing: (() => void) | undefined;
+  const stop = (): void => {
+    if (stopping) return;
+    stopping = true;
+    if (stopServing) stopServing();
+    else process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), event: "stop" })}\n`, () => process.exit(0));
+  };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
   const stopStart = (error: unknown): void => {
     if (!(error instanceof StartError)) throw error;
     process.stderr.write(`getclean-mcp: ${error.subject} ${START_TEXTS[error.problem]}\n`);
@@ -622,17 +637,8 @@ export async function serveRemote(env: NodeJS.ProcessEnv = process.env): Promise
     process.exitCode = 1;
     return;
   }
-  writeLine({
-    time: new Date().toISOString(),
-    event: "start",
-    version: VERSION,
-    port: (server.address() as AddressInfo).port,
-    resolver: settings.standInApiKey ? "stand-in" : "none",
-  });
-  let stopping = false;
-  const stop = () => {
-    if (stopping) return;
-    stopping = true;
+  // From here on a stop waits for the calls in work.
+  stopServing = () => {
     server.close();
     server.closeIdleConnections();
     void (async () => {
@@ -642,6 +648,11 @@ export async function serveRemote(env: NodeJS.ProcessEnv = process.env): Promise
       writeLine({ time: new Date().toISOString(), event: "stop" });
     })();
   };
-  process.once("SIGTERM", stop);
-  process.once("SIGINT", stop);
+  writeLine({
+    time: new Date().toISOString(),
+    event: "start",
+    version: VERSION,
+    port: (server.address() as AddressInfo).port,
+    resolver: settings.standInApiKey ? "stand-in" : "none",
+  });
 }

@@ -201,6 +201,13 @@ describe("the document and the routes", () => {
       expect((await theDoor.fetch(post(legacy("tools/list"), {}, path))).status, path).toBe(404);
     }
   });
+  it("writes no log line for a health check that is answered 200, which a platform asks every few seconds, and one for any other answer", async () => {
+    const theDoor = door();
+    for (const method of ["GET", "HEAD"]) expect((await theDoor.fetch(new Request("https://mcp.test/healthz", { method }))).status).toBe(200);
+    expect(lines).toEqual([]);
+    expect((await theDoor.fetch(new Request("https://mcp.test/healthz", { method: "POST", body: "{}" }))).status).toBe(405);
+    expect(lines).toMatchObject([{ route: "health", http_method: "POST", status: 405 }]);
+  });
 });
 
 describe("a request without a credential", () => {
@@ -803,6 +810,30 @@ describe("the command", () => {
     const written = out().trim().split("\n").map(line => JSON.parse(line) as { event?: string; route?: string });
     expect(written.at(-1)!.event).toBe("stop");
     expect(written.findIndex(line => line.route === "mcp")).toBeLessThan(written.length - 1);
+  });
+  it("stops at once on SIGTERM while the start still waits for the issuer, and exits with 0", async () => {
+    // An issuer that takes the question and never answers it.
+    let arrivedAtIssuer = () => {};
+    const waits = new Promise<void>(resolve => (arrivedAtIssuer = resolve));
+    const silent = createServer(() => arrivedAtIssuer());
+    silent.listen(0, "127.0.0.1");
+    await once(silent, "listening");
+    try {
+      const { child, out } = start({
+        PORT: "0", HOST: "127.0.0.1", MCP_PUBLIC_URL: "http://127.0.0.1/mcp", MCP_ISSUER: ISSUER,
+        MCP_ISSUER_METADATA_URL: `http://127.0.0.1:${(silent.address() as AddressInfo).port}/metadata`,
+      });
+      await waits;
+      const asked = performance.now();
+      child.kill("SIGTERM");
+      const [code, signal] = (await once(child, "exit")) as [number | null, string | null];
+      expect([code, signal], "the command ended by itself, with 0, and was not ended by the signal").toEqual([0, null]);
+      expect(performance.now() - asked, "ms from the signal to the end").toBeLessThan(2_000);
+      expect(out().trim().split("\n").map(line => (JSON.parse(line) as { event?: string }).event)).toEqual(["stop"]);
+    } finally {
+      silent.closeAllConnections();
+      silent.close();
+    }
   });
   it("stops the start on a wrong setting with one line on stderr that names the variable and never its value", async () => {
     const value = `ftp://${fresh("value-")}.test/mcp`;
