@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server as HttpServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect as dial, type AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { base64url, exportJWK, generateKeyPair, SignJWT, type JWTHeaderParameters } from "jose";
@@ -839,6 +839,48 @@ describe("the command", () => {
     expect(written.at(-1)!.event).toBe("stop");
     expect(written.findIndex(line => line.route === "mcp")).toBeLessThan(written.length - 1);
   });
+  /** Starts the command and sends it a request with a credential whose body stops before its declared end. The connection stays open. */
+  const withACutBody = async () => {
+    const { child, out } = start({ PORT: "0", HOST: "127.0.0.1", MCP_PUBLIC_URL: "http://127.0.0.1/mcp", MCP_ISSUER: ISSUER, MCP_ISSUER_METADATA_URL: issuerMetadata, GETCLEAN_BASE_URL: proxyUrl });
+    while (!out().includes('"event":"start"')) {
+      if (child.exitCode !== null) throw new Error("the command ended before it started");
+      await sleep(20);
+    }
+    const { port } = JSON.parse(out().split("\n").find(line => line.includes('"event":"start"'))!) as { port: number };
+    const socket = dial(port, "127.0.0.1");
+    socket.on("error", () => {});
+    await once(socket, "connect");
+    socket.write(`POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${fresh("gc-")}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: 100000\r\n\r\n{"jsonrpc":`);
+    await sleep(300);
+    const lines = () => out().trim().split("\n").map(line => JSON.parse(line) as { event?: string; route?: string; gone?: boolean; status?: number });
+    return { child, socket, lines };
+  };
+  it("stops at once on SIGTERM when a request's body has not arrived whole: such a request is no call in work", async () => {
+    const { child, socket, lines } = await withACutBody();
+    try {
+      const asked = performance.now();
+      child.kill("SIGTERM");
+      const [code, signal] = (await once(child, "exit")) as [number | null, string | null];
+      expect([code, signal]).toEqual([0, null]);
+      expect(performance.now() - asked, "ms from the signal to the end").toBeLessThan(3_000);
+      expect(lines().at(-1)!.event).toBe("stop");
+      expect(lines().filter(line => line.route === "mcp")).toEqual([expect.objectContaining({ gone: true })]);
+    } finally {
+      socket.destroy();
+    }
+  }, 30_000);
+  it("writes a line for a request whose sender left before its body had arrived, and counts it as ended", async () => {
+    const { child, socket, lines } = await withACutBody();
+    socket.destroy();
+    for (let waited = 0; waited < 100 && !lines().some(line => line.route === "mcp"); waited++) await sleep(20);
+    const line = lines().find(one => one.route === "mcp")!;
+    expect(line).toMatchObject({ route: "mcp", gone: true });
+    expect(line.status, "no answer was sent, so the line names no status").toBeUndefined();
+    child.kill("SIGTERM");
+    const [code] = (await once(child, "exit")) as [number | null];
+    expect(code).toBe(0);
+    expect(lines().at(-1)!.event).toBe("stop");
+  }, 30_000);
   it("stops at once on SIGTERM while the start still waits for the issuer, and exits with 0", async () => {
     // An issuer that takes the question and never answers it.
     let arrivedAtIssuer = () => {};

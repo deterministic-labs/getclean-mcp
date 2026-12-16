@@ -76,6 +76,8 @@ export interface LogLine {
   unavailable?: Unreachable;
   /** Which of the door's own answers this was, where the door answered and not the protocol behind it. */
   answer?: keyof typeof DOOR_TEXTS;
+  /** The one who asked left before an answer was there, so none was sent and the line has no status. */
+  gone?: true;
   status?: number;
   duration_ms?: number;
   request_id?: string;
@@ -205,6 +207,14 @@ class Running {
     return this.count === 0 ? Promise.resolve() : new Promise(resolve => this.waiting.push(resolve));
   }
 }
+
+/** What a request ends with when the one who asked has left: nothing is left to answer. */
+const GONE = Symbol("gone");
+const whenGone = (signal: AbortSignal): Promise<typeof GONE> =>
+  new Promise(resolve => {
+    if (signal.aborted) resolve(GONE);
+    else signal.addEventListener("abort", () => resolve(GONE), { once: true });
+  });
 
 /** The header that every answer of the door has. */
 const NO_GUESS = ["x-content-type-options", "nosniff"] as const;
@@ -611,7 +621,20 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
       const end = running.begin();
       let response: Response;
       try {
-        response = closing ? ownError(record, 503, "closing") : await route(request, connection, state);
+        if (closing) response = ownError(record, 503, "closing");
+        else {
+          // A request can stop in the middle of its body and never go on: then no answer would ever come. So the
+          // door also listens for the one who asked leaving, and ends the request then.
+          const work = route(request, connection, state);
+          const answer = await Promise.race([work, whenGone(request.signal)]);
+          if (answer === GONE) {
+            work.catch(() => {});
+            end();
+            log({ ...record, gone: true, duration_ms: Math.round(performance.now() - started) });
+            return new Response(null, { status: 499 });
+          }
+          response = answer;
+        }
       } catch {
         response = ownError(record, 500, "internal");
       }
@@ -695,6 +718,12 @@ export const listenerFor = (door: RemoteDoor) => (req: IncomingMessage, res: Ser
  */
 export const KEEP_ALIVE_MS = 125_000;
 
+/**
+ * How long a request may take to arrive whole, with its body. A body is at most 4 MB, and a request that stops in its
+ * middle holds a connection until this time has passed.
+ */
+export const REQUEST_MS = 60_000;
+
 /** Starts the remote door on node:http with the settings of the environment. It stops on SIGTERM or SIGINT. */
 export async function serveRemote(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   // A stop can be asked for at any moment, also while the start still reads the issuer's metadata. Where the server
@@ -754,6 +783,7 @@ export async function serveRemote(env: NodeJS.ProcessEnv = process.env): Promise
     listener(req, res);
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;
+  server.requestTimeout = REQUEST_MS;
   try {
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
@@ -772,6 +802,9 @@ export async function serveRemote(env: NodeJS.ProcessEnv = process.env): Promise
   stopServing = () => {
     server.close();
     server.closeIdleConnections();
+    // A request whose body has not arrived whole is no call in work. Its connection is closed now: the body could
+    // stop in its middle and never go on, and the stop would wait for it without end.
+    for (const response of open) if (!response.req.complete) response.req.socket.destroy();
     void (async () => {
       await door.close();
       if (open.size > 0) await new Promise<void>(resolve => (drained = resolve));

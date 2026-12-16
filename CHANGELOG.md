@@ -14,6 +14,7 @@ Built against the getclean API contract 1.0.3, as 0.1.1 is. No tool is added or 
 
 ### Fixed
 
+- A request whose body stops before its declared end, as a front sends one that it cuts at its own bound, no longer holds a stop of the remote door: a stop closes its connection at once, since no call is in work for it. When its sender leaves, the door ends the request and writes a line for it with `gone`. In 0.1.1 such a request never ended in the door, got no line, and a stop waited for it until the server was ended by force. A request has 60 seconds to arrive whole.
 - Words that a reader sees stay: after an empty comment `<!-->`, in an indented block of code, in a fenced block inside a list item, and in a line that has the form of a definition and is none. Versions 0.1.0 and 0.1.1 took them out.
 
 ### Changed
