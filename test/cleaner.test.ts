@@ -81,8 +81,8 @@ describe("the reader beside the door", () => {
     expect(await cleaner.read(WITH_A_COMMENT, "page")).toEqual({ done: false });
   }, 60_000);
 
-  it("gives a text half a second and 8 milliseconds more for each 1,000 characters, and has 384 MB for one text", () => {
-    expect([limitFor(""), limitFor("a".repeat(1_000)), limitFor("a".repeat(20_000)), limitFor("a".repeat(1_000_000))]).toEqual([500, 508, 660, 8_500]);
+  it("gives a text 2 seconds and 40 milliseconds more for each 1,000 characters, and has 384 MB for one text", () => {
+    expect([limitFor(""), limitFor("a".repeat(1_000)), limitFor("a".repeat(20_000)), limitFor("a".repeat(1_000_000))]).toEqual([2_000, 2_040, 2_800, 42_000]);
     expect(MEMORY_MB).toBe(384);
   });
 });

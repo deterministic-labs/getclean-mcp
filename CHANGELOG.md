@@ -18,7 +18,7 @@ Built against the getclean API contract 1.0.3, as 0.1.1 is. No tool is added or 
 
 ### Changed
 
-- A text that the server cannot read to its end is withheld whole. Its member comes empty, and the notice `characters_removed` says so. This holds for a text that still changes after 4 rounds of cleaning, for one that takes longer than its time limit, which is half a second and 8 milliseconds for each 1,000 characters, and for one that makes the reading fail. In 0.1.1 a text of more than 4 layers lost every comment, also one in code, and was passed on.
+- A text that the server cannot read to its end is withheld whole. Its member comes empty, and the notice `characters_removed` says so. This holds for a text that still changes after 4 rounds of cleaning, for one that takes longer than its time limit, which is 2 seconds and 40 milliseconds for each 1,000 characters, and for one that makes the reading fail. In 0.1.1 a text of more than 4 layers lost every comment, also one in code, and was passed on.
 - The reading runs in a worker beside the server, one text at a time, with at most 384 MB of memory. A string with no `<` and, on a page of markdown, no `]:` is not read at all. An operator gives the server room for that worker.
 - A definition that is taken out leaves the end of its line in the text. In 0.1.1 the whole line went.
 - A string that is one line of a page, such as a title or a cell, is read as a line: a comment in any form goes, and a line in the form of a definition stays, as before.

@@ -13,11 +13,16 @@ export interface Cleaner {
 }
 
 /**
- * How long one text may take, in milliseconds: half a second, and 8 more for each 1,000 characters. A plain text of
- * 1,000,000 characters is read in about a third of a second and its largest forms in 3.4 seconds, and a text from
- * which something was taken out is read once more. A text that was written to be slow takes many times that.
+ * How long one text may take, in milliseconds: 2 seconds, and 40 more for each 1,000 characters.
+ * The limit is there for a text that was written to be slow, and it must never take the text of a page that a human
+ * wrote for readers. So it is set from the slowest machine that the reading was measured on, a shared one of 2
+ * processors: there a page of 331,000 characters with 4,000 numbered citations and their definitions took 2.8 seconds
+ * and one of 200,000 with a comment after each paragraph 1.6, which is up to 9 ms for each 1,000 characters, and a
+ * text from which something is taken out is read a second time. The limit leaves twice that. A text that was
+ * written to be slow takes many times as long: lists inside lists, 50 deep, take 4.8 seconds for 200,000 characters
+ * on a fast machine and 116 for 1,000,000.
  */
-export const limitFor = (text: string): number => 500 + 8 * Math.ceil(text.length / 1000);
+export const limitFor = (text: string): number => 2_000 + 40 * Math.ceil(text.length / 1000);
 
 /**
  * The most memory that the reading of one text can take, in megabytes. Past it the worker ends, and the text is not
