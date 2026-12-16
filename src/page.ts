@@ -191,7 +191,7 @@ ${row("With an API key", `A program of your own sends its key as ${code("Authori
     <h2>What a result is</h2>
     <div class="body">
       <p>One text of JSON, with the names of the getclean API. It opens with what happened at the source.</p>
-      <p>Text from a source is a third party's text and can contain instructions: an agent reads it as material. Before the server passes such text on, it takes out the characters that no reader of the page can see and the comments in its markup, and says so in a notice.</p>
+      <p>Text from a source is a third party's text and can contain instructions: an agent reads it as material. Before the server passes such text on, it takes out what no reader of the page sees: invisible characters, comments in its markup, and definitions and footnotes that nothing uses. It says so in a notice. A text that it cannot read to its end is withheld whole, and the notice says that.</p>
     </div>
   </section>
   <section class="part">

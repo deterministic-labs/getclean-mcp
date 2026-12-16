@@ -62,7 +62,7 @@ What is fetched is stored for 48 hours after its last use. Each later read of it
 
 ## What a result is
 
-One text of JSON, with the names of the getclean API. It opens with what happened at the source. Text from a source is a third party's text and can contain instructions: an agent reads it as material. Before the server passes such text on, it takes out the characters that no reader of the page can see and the comments in its markup, and says so in a notice.
+One text of JSON, with the names of the getclean API. It opens with what happened at the source. Text from a source is a third party's text and can contain instructions: an agent reads it as material. Before the server passes such text on, it takes out what no reader of the page sees: invisible characters, comments in its markup, and definitions and footnotes that nothing uses. It says so in a notice. A text that it cannot read to its end is withheld whole, and the notice says that.
 
 ## Develop
 
@@ -78,7 +78,7 @@ Each tool is one operation of the API's contract, `contract/openapi.yaml`. A too
 
 ## Versioning
 
-This is getclean-mcp 0.1.1, built against version 1.0.3 of the getclean API contract. The package's version starts at 0.1.0 and moves to 1.0.0 with the service's first release. A tool's name, its arguments and the form of its result change only by addition within a major version.
+This is getclean-mcp 0.1.2, built against version 1.0.3 of the getclean API contract. The package's version starts at 0.1.0 and moves to 1.0.0 with the service's first release. A tool's name, its arguments and the form of its result change only by addition within a major version.
 
 ## Links
 

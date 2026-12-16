@@ -2,6 +2,30 @@
 
 Every notable change to `getclean-mcp`, newest first. The format follows Keep a Changelog, and the version numbers follow semantic versioning. Each entry names the version of the getclean API contract that the tools were derived from.
 
+## 0.1.2 - 2026-12-16
+
+Built against the getclean API contract 1.0.3, as 0.1.1 is. No tool is added or removed, and no argument changes. A result can come with a text withheld: see "Changed".
+
+### Security
+
+- The cleaning of a source's text reads the text as its standards read it: the markdown as the GitHub flavour of CommonMark, and the HTML that it renders to as the HTML standard reads a page. Versions 0.1.0 and 0.1.1 read markdown by patterns of their own, and a text could be written that those patterns read differently than a reader's program does. So those versions passed on words that no reader sees: a comment written as a processing instruction, as a declaration or as a CDATA section, a comment that ends in `--!>`, a comment after a backtick that a backslash takes away, and a definition that nothing uses where it stands after a heading, in a block quote or in a list item.
+- What a comment with no end swallows is taken out with it, be it raw HTML or the markdown after it. A browser shows none of it.
+- A footnote's own text that no reference uses is taken out, and each definition after the first of one label.
+
+### Fixed
+
+- Words that a reader sees stay: after an empty comment `<!-->`, in an indented block of code, in a fenced block inside a list item, and in a line that has the form of a definition and is none. Versions 0.1.0 and 0.1.1 took them out.
+
+### Changed
+
+- A text that the server cannot read to its end is withheld whole. Its member comes empty, and the notice `characters_removed` says so. This holds for a text that still changes after 4 rounds of cleaning, for one that takes longer than its time limit, which is half a second and 8 milliseconds for each 1,000 characters, and for one that makes the reading fail. In 0.1.1 a text of more than 4 layers lost every comment, also one in code, and was passed on.
+- The reading runs in a worker beside the server, one text at a time, with at most 384 MB of memory. A string with no `<` and, on a page of markdown, no `]:` is not read at all. An operator gives the server room for that worker.
+- A definition that is taken out leaves the end of its line in the text. In 0.1.1 the whole line went.
+- A string that is one line of a page, such as a title or a cell, is read as a line: a comment in any form goes, and a line in the form of a definition stays, as before.
+- The image starts the server under a small init, tini, as the container's first process. A stop that reaches the container before node has set its handlers ended nothing in 0.1.1, since a first process gets only the signals that it listens for, and the container lived until it was ended by force. The init passes the stop on.
+- The tag of the page, the card and the pictures is a weak one, `W/"..."`. It names the content and not its bytes on the wire, so it stays true where a front compresses the answer.
+- 4 dependencies are new: `mdast-util-from-markdown`, `micromark-extension-gfm` and `mdast-util-gfm`, which read the markdown, and `parse5`, which reads the HTML.
+
 ## 0.1.1 - 2026-12-16
 
 Built against the getclean API contract 1.0.3, as 0.1.0 is. No tool is added or removed, and no argument or result changes its form.
