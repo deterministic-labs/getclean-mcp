@@ -9,7 +9,7 @@ Built against the getclean API contract 1.0.3, as 0.1.0 is. No tool is added or 
 ### Added
 
 - The server's icon. getclean's mark stands in the server's identity on both doors and in both handshakes, as pictures inside the answer.
-- A page for a human's browser at the remote door's own address, as at `https://mcp.getclean.ai`: the address to add, the way to add it in each host, the tools and the sign in. A browser that opens the protocol's address is led to that page.
+- A page for a human's browser at the remote door's own address, as at `https://mcp.getclean.ai`: the address to add, the way to add it in each host, the tools and the sign in. A browser that opens the protocol's address is led to that page, and the answer there says `Vary: Accept`, since a client of the protocol gets another one. Where the server's own address is the root of its origin, the page stands at that address.
 - The server's card at `/mcp/server-card` of the remote door, and the icon's pictures at `/icons/` and `/favicon.ico`. The card has the form of the protocol's Server Card extension, which is not final yet.
 
 ### Security
@@ -23,13 +23,15 @@ Built against the getclean API contract 1.0.3, as 0.1.0 is. No tool is added or 
 - A comment in the text of a block of code stays, since a reader sees it there. In 0.1.0 it was taken out of the block's `text` and kept in the same code in `markdown`.
 - Bytes in base64 are never cleaned, also where the contract marks them as a source's own.
 - A link reference definition is recognized in a text whose lines end in a carriage return and a line feed.
+- A variation selector after a letter stays for each selector that Unicode lists, the Mongolian ones among them. In 0.1.0 those were taken out.
 - The remote door stops at once on SIGTERM or SIGINT while its start still waits for the issuer. In 0.1.0 it listened for them only after its start, so a server that ran as the first process of its container did not hear them until then.
 
 ### Changed
 
 - The remote door answers each request of the protocol that has no credential with 401 and the address of its sign in document, also a host's first one. So a host finds the sign in by itself when a human adds the address, and the human signs in then. In 0.1.0 the door listed its tools without a credential and asked for the sign in at the first tool call.
 - 9 sentences in the tools' texts say their matter more exactly: the order of `ranking_priorities` and what `official` means, which limit `max_cost` cannot pass, where `subject_country` and `as_of_date` point to another argument, what a section's own text is in `get_section`, that a row and a column are counted from 0 in `compare_versions` and `get_tables`, the units in `get_prices_and_limits`, and what `max_characters` `0` returns in `get_stored_contents`. No name and no value changes.
-- Every answer of the remote door has `X-Content-Type-Options: nosniff`.
+- Every answer that the remote door writes has `X-Content-Type-Options: nosniff`. A request that the HTTP layer under the door cannot read gets that layer's own answer, which has no body.
+- `MCP_PUBLIC_URL`, the server's own address, has to be a plain one: a host of letters, digits, dots and hyphens, and a path whose parts are of letters, digits, `.`, `-`, `_` and `~`, with no empty part. The address stands in links and in commands on the page. An address that is not plain stops the start.
 - The remote door serves one address 600 requests a minute of what needs no credential, where 0.1.0 served 120. A browser asks up to 8 times for one view of the page. `MCP_ANONYMOUS_PER_MINUTE` sets another number.
 - A joiner or a variation selector at the start of a line is taken out, as one at the start of the text already was.
 - A text can be written so that each removal uncovers one more comment. Such a text is cleaned with its code kept as code for 4 rounds. After that, a comment is taken out wherever it stands, also in code.

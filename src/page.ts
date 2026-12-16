@@ -61,7 +61,8 @@ const PACKAGE = "https://www.npmjs.com/package/getclean-mcp";
 const text = (value: string): string => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const code = (value: string): string => `<code>${text(value)}</code>`;
 
-const COPY = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="1.5"/><path d="M15 6.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v7.5A1.5 1.5 0 0 0 6 15h.5"/></svg>`;
+/** What a key shows: 2 sheets for "copy", and a check mark once the copy is made, so that the sign is a form and not a colour alone. */
+const COPY = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="1.5"/><path d="M15 6.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v7.5A1.5 1.5 0 0 0 6 15h.5"/></svg><svg class="made" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 9.5 17 19 7.5"/></svg>`;
 
 /** A key that copies a text. It is hidden until the page's script shows it, so a browser without script shows no dead key. */
 const key = (value: string, label: string, quiet = false): string =>
@@ -71,13 +72,18 @@ const key = (value: string, label: string, quiet = false): string =>
 const lines = (value: string, kind: "command" | "file", label: string): string =>
   `<div class="lines ${kind}"><pre><code>${text(value)}</code></pre>${key(value, label, true)}</div>`;
 
-/** The script of the page: it shows each key that copies, and copies. Without it the keys stay hidden and each text can be selected. */
-const SCRIPT = `for (const key of document.querySelectorAll("[data-copy]")) { key.hidden = false; key.addEventListener("click", () => { navigator.clipboard.writeText(key.dataset.copy).then(() => { key.dataset.done = ""; setTimeout(() => { delete key.dataset.done; }, 1600); }); }); }`;
+/**
+ * The script of the page. Where the browser has a clipboard, it shows each key that copies. A key copies the text
+ * before it, shows a check mark and says "Copied." to a screen reader. If the browser refuses the copy, the text is
+ * selected for the human's own copy. Without the script, or without a clipboard, the keys stay hidden and each text
+ * can be selected.
+ */
+const SCRIPT = `const said = document.querySelector("[role=status]"); if (navigator.clipboard) for (const key of document.querySelectorAll("[data-copy]")) { key.hidden = false; key.addEventListener("click", async () => { let copied = true; try { await navigator.clipboard.writeText(key.dataset.copy); } catch { copied = false; getSelection().selectAllChildren(key.previousElementSibling); } key.dataset.done = copied ? "copied" : "selected"; said.textContent = copied ? "Copied." : "Not copied. The text is selected."; setTimeout(() => { delete key.dataset.done; said.textContent = ""; }, 1600); }); }`;
 
 const digest = (value: string): string => `'sha256-${createHash("sha256").update(value, "utf8").digest("base64")}'`;
 
 /** The page's rule for a browser: nothing loads but its own pictures and type face, and nothing runs but its own style and script. */
-export const PAGE_POLICY = `default-src 'none'; style-src ${digest(parts.style)}; script-src ${digest(SCRIPT)}; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+export const PAGE_POLICY = `default-src 'none'; style-src ${digest(parts.style)}; script-src ${digest(SCRIPT)}; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 /**
  * The way to add the server in each host, each as the host's own page has it. A host that takes a link is given the
@@ -215,6 +221,7 @@ ${row("The version", text(facts.version))}
   </div>
   <p class="rail legal">© 2026 deterministic labs</p>
 </footer>
+<p class="said" role="status"></p>
 <script>${SCRIPT}</script>
 </body>
 </html>

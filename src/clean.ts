@@ -12,8 +12,8 @@ const isJoiner = (point: number) => point === 0x200c || point === 0x200d;
 /** Controls of direction order what a reader sees. */
 const isDirection = (point: number) =>
   point === 0x061c || point === 0x200e || point === 0x200f || (point >= 0x202a && point <= 0x202e) || (point >= 0x2066 && point <= 0x2069);
-/** A variation selector picks the form of the letter before it. */
-const isVariation = (point: number) => (point >= 0xfe00 && point <= 0xfe0f) || (point >= 0xe0100 && point <= 0xe01ef);
+/** A variation selector picks the form of the letter before it. Unicode lists them, the Mongolian ones among them. */
+const VARIATION = /^\p{Variation_Selector}$/u;
 const isTag = (point: number) => point >= 0xe0020 && point <= 0xe007e;
 const BLACK_FLAG = 0x1f3f4;
 const CANCEL_TAG = 0xe007f;
@@ -60,7 +60,7 @@ export function removeInvisible(text: string): Cleaned {
     } else if (isJoiner(point) && (last === "visible" || last === "variation")) {
       out += character;
       last = "invisible";
-    } else if (isVariation(point) && last === "visible") {
+    } else if (VARIATION.test(character) && last === "visible") {
       out += character;
       last = "variation";
     } else {
@@ -265,6 +265,8 @@ function removeUnusedDefinitions(text: string, count: { removed: number }): stri
     count.removed += Array.from(line).length;
     return false;
   });
+  // The line feed between 2 lines goes with a line that is taken out.
+  count.removed += lines.length - 1 - Math.max(0, kept.length - 1);
   return kept.join("\n");
 }
 

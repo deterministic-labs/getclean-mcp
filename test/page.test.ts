@@ -2,11 +2,13 @@
 // each tool in the words of the package's own page, and a browser has to load and run nothing but the page's own parts.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { connect, type AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { pageParts } from "../scripts/derive.js";
 import { FAVICON_PATH, ICONS_PATH } from "../src/icons.js";
-import { FONT_LICENCE_PATH, FONTS_PATH, PAGE_POLICY, USES } from "../src/page.js";
-import { createRemoteDoor, SERVED_VERSIONS } from "../src/remote.js";
+import { FONT_LICENCE_PATH, FONTS_PATH, page, PAGE_POLICY, USES } from "../src/page.js";
+import { createRemoteDoor, listenerFor, SERVED_VERSIONS, type RemoteDoor } from "../src/remote.js";
 import { PER_MINUTE } from "../src/remote-settings.js";
 import { toolsFor } from "../src/server.js";
 import { VERSION } from "../src/version.js";
@@ -61,7 +63,7 @@ describe("the page at the door's own address", () => {
     expect([styles.length, scripts.length]).toEqual([1, 1]);
     expect(all(html, /<script\b/g).length).toBe(1);
     expect(PAGE_POLICY).toBe(
-      `default-src 'none'; style-src ${digestOf(styles[0]![1]!)}; script-src ${digestOf(scripts[0]![1]!)}; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      `default-src 'none'; style-src ${digestOf(styles[0]![1]!)}; script-src ${digestOf(scripts[0]![1]!)}; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     );
     // Nothing of the page needs more than the rule gives: no style or script on an element, and nothing from another place.
     expect(all(html, /\sstyle=/g)).toEqual([]);
@@ -127,7 +129,40 @@ describe("the page at the door's own address", () => {
     const blocks = all(html, /<div class="lines (?:command|file)"><pre><code>([\s\S]*?)<\/code><\/pre><button class="key quiet" type="button" hidden data-copy="([^"]*)"/g);
     expect(blocks.length).toBe(3);
     for (const block of blocks) expect(block[1]).toBe(block[2]);
-    expect(/<script>([\s\S]*?)<\/script>/.exec(html)![1]).toContain("key.hidden = false");
+    const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+    expect(script).toContain("key.hidden = false");
+    // A key shows only where the browser has a clipboard. A copy that the browser refuses selects the text instead.
+    expect(script).toMatch(/^const said = document\.querySelector\("\[role=status\]"\); if \(navigator\.clipboard\) for \(/);
+    expect(script).toContain("catch { copied = false; getSelection().selectAllChildren(key.previousElementSibling); }");
+    // Until the script shows a key, the style hides it, and no rule of the style can show it before.
+    const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+    expect(style).toMatch(/\.key\[hidden\] \{ display: none; \}/);
+  });
+
+  it("says a copy by a form and in words, not by a colour alone", async () => {
+    const html = await pageText();
+    // Each key holds 2 drawings: the sheets, and a check mark that the style shows once the copy is made.
+    for (const key of all(html, /<button\b[^>]*>([\s\S]*?)<\/button>/g)) expect(all(key[1]!, /<svg( class="made")? viewBox="0 0 24 24" aria-hidden="true">/g).map(match => match[1])).toEqual([undefined, ' class="made"']);
+    const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+    expect(style).toContain('.key .made, .key[data-done="copied"] svg { display: none; }');
+    expect(style).toContain('.key[data-done="copied"] .made { display: block; }');
+    // A screen reader is told in words, in a place that takes no room on the page.
+    expect(all(html, /<p class="said" role="status"><\/p>/g).length).toBe(1);
+    const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+    expect(script).toContain('said.textContent = copied ? "Copied." : "Not copied. The text is selected."');
+    expect(script).toContain('key.dataset.done = copied ? "copied" : "selected"');
+  });
+
+  it("keeps an odd address of the server inside the places where it stands", () => {
+    // The settings take no such address. A program that makes a door itself can give one.
+    const html = page({ address: 'https://a"b.test/x<y>&z/mcp', version: "1.2.3", versions: ["2026-07-28", "2025-03-26"], cardPath: "/mcp/server-card", documentPath: "/.well-known/oauth-protected-resource/mcp" });
+    const own = new URL("/", 'https://a"b.test/x<y>&z/mcp').href;
+    expect(own).toContain('"');
+    const escaped = own.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+    expect(html).toContain(`<link rel="canonical" href="${escaped}">`);
+    expect(html).toContain(`<meta property="og:url" content="${escaped}">`);
+    // Outside its script and its style, the page has no quote, angle bracket or ampersand of the address as it is.
+    expect(all(html.replace(/<(script|style)>[\s\S]*?<\/\1>/g, ""), /a"b\.test|x<y>|>&z/g)).toEqual([]);
   });
 
   it("says the product in the sentences of the product's own site, letter for letter", async () => {
@@ -192,16 +227,73 @@ describe("a browser at the address of the protocol", () => {
   it("is led to the page, and a client of the protocol is answered as before", async () => {
     for (const method of ["GET", "HEAD"]) {
       const led = await ask("/mcp", { method, headers: BROWSER });
-      expect([led.status, led.headers.get("location"), await led.text()], method).toEqual([303, "/", ""]);
+      expect([led.status, led.headers.get("location"), led.headers.get("vary"), await led.text()], method).toEqual([303, "/", "Accept", ""]);
     }
     // A client that asks for a stream, or says nothing of what it takes, gets the protocol's own answer.
     for (const headers of [CLIENT, { accept: "text/event-stream" }, { accept: "text/html, text/event-stream" }, {}] as Record<string, string>[]) {
       const answer = await ask("/mcp", { headers });
-      expect([answer.status, answer.headers.get("allow")], JSON.stringify(headers)).toEqual([405, "POST"]);
+      // The one address gives 2 answers by what a request says it takes. A cache between has to know that.
+      expect([answer.status, answer.headers.get("allow"), answer.headers.get("vary")], JSON.stringify(headers)).toEqual([405, "POST", "Accept"]);
     }
     // What a browser's page could send without a credential is refused as any such request.
     const refused = await ask("/mcp", { method: "POST", headers: { ...BROWSER, "content-type": "application/json" }, body: "{}" });
     expect([refused.status, refused.headers.get("www-authenticate")?.startsWith("Bearer resource_metadata=")]).toEqual([401, true]);
+  });
+});
+
+describe("a server whose own address is the root of its origin", () => {
+  const atRoot = () => createRemoteDoor({ publicUrl: "https://mcp.test/", issuer: "https://auth.test/realms/labs", fetch: async () => new Response(null, { status: 404 }), log: () => {} });
+  const askRoot = (path: string, init: RequestInit = {}) => atRoot().fetch(new Request(`https://mcp.test${path}`, init), { address: "192.0.2.7" });
+  it("gives a browser the page at that address, and a client the protocol's answer", async () => {
+    for (const method of ["GET", "HEAD"]) {
+      const shown = await askRoot("/", { method, headers: BROWSER });
+      expect([shown.status, shown.headers.get("content-type"), shown.headers.get("location"), shown.headers.get("vary")], method).toEqual([200, "text/html; charset=utf-8", null, "Accept"]);
+    }
+    expect(await (await askRoot("/", { headers: BROWSER })).text()).toContain('<p class="code">https://mcp.test/</p>');
+    const client = await askRoot("/", { headers: CLIENT });
+    expect([client.status, client.headers.get("allow"), client.headers.get("vary")]).toEqual([405, "POST", "Accept"]);
+    const refused = await askRoot("/", { method: "POST", headers: { ...CLIENT, "content-type": "application/json" }, body: "{}" });
+    expect(refused.status).toBe(401);
+  });
+  it("serves its card and its metadata document at paths of one slash", async () => {
+    const html = await (await askRoot("/", { headers: BROWSER })).text();
+    const own = [...new Set(all(html, /href="(\/[^"]*)"/g).map(match => match[1]!))];
+    expect(own).toEqual(expect.arrayContaining(["/server-card", "/.well-known/oauth-protected-resource"]));
+    for (const path of own) {
+      expect(path.startsWith("//"), path).toBe(false);
+      expect((await askRoot(path)).status, path).toBe(200);
+    }
+  });
+});
+
+describe("the layer under the door, which reads a request from the network", () => {
+  /** Sends bytes to a server of this layer and returns the head of what comes back. */
+  const raw = async (door: RemoteDoor, bytes: string): Promise<string> => {
+    const server = createServer(listenerFor(door));
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    try {
+      return await new Promise<string>((resolve, reject) => {
+        const socket = connect((server.address() as AddressInfo).port, "127.0.0.1", () => socket.write(bytes));
+        let got = "";
+        socket.on("data", chunk => (got += chunk.toString("latin1")));
+        socket.on("end", () => resolve(got));
+        socket.on("error", reject);
+        setTimeout(() => socket.destroy(new Error("no answer within 5 seconds")), 5_000).unref();
+      });
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  };
+  const head = (answer: string) => answer.split("\r\n\r\n")[0]!.toLowerCase().split("\r\n");
+  it("has the header on the answers that it writes itself: for a request that no door can take, and when a door fails", async () => {
+    // TRACE is a method that a web request cannot have, so the layer answers before the door is asked.
+    const refused = head(await raw(door(), "TRACE / HTTP/1.1\r\nHost: mcp.test\r\nConnection: close\r\n\r\n"));
+    expect([refused[0], refused.includes("x-content-type-options: nosniff")]).toEqual(["http/1.1 400 bad request", true]);
+    const broken: RemoteDoor = { start: async () => {}, fetch: async () => Promise.reject(new Error("a door that fails")), close: async () => {} };
+    const failed = head(await raw(broken, "GET / HTTP/1.1\r\nHost: mcp.test\r\nConnection: close\r\n\r\n"));
+    expect([failed[0], failed.includes("x-content-type-options: nosniff")]).toEqual(["http/1.1 500 internal server error", true]);
+    const served = head(await raw(door(), "GET / HTTP/1.1\r\nHost: mcp.test\r\nConnection: close\r\n\r\n"));
+    expect([served[0], served.includes("x-content-type-options: nosniff"), served.includes("content-type: text/html; charset=utf-8")]).toEqual(["http/1.1 200 ok", true, true]);
   });
 });
 

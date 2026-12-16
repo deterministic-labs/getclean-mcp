@@ -34,6 +34,7 @@ export type StartProblem =
   | "not_https"
   | "not_plain"
   | "not_canonical"
+  | "not_a_plain_address"
   | "not_an_origin"
   | "not_a_port"
   | "not_a_count"
@@ -55,6 +56,7 @@ export const START_TEXTS: Record<StartProblem, string> = {
   not_https: "has to be an https URL. Plain http is taken only for this machine itself.",
   not_plain: "has to be a URL without a query, a fragment and a user name.",
   not_canonical: "is not written as a URL parser prints it. Write the host in lower case and leave out a default port.",
+  not_a_plain_address: "has to have a host of letters, digits, dots and hyphens, and a path whose parts are of letters, digits, '.', '-', '_' and '~', with no empty part.",
   not_an_origin: "has an entry that is not an origin, such as https://host.example.",
   not_a_port: "is not a port from 0 to 65535.",
   not_a_count: "is not a whole number of 1 or more.",
@@ -115,6 +117,19 @@ function plainUrl(env: Env, name: string, reach: "public" | "inside"): string | 
 }
 
 const publicUrlOf = (env: Env, name: string) => plainUrl(env, name, "public");
+
+/**
+ * The server's own address. It stands on the server's page as a link, and inside commands that a human copies into
+ * a shell. So its host and its path hold nothing that a link or a shell reads as more than a name.
+ */
+function ownAddressOf(env: Env, name: string): string | undefined {
+  const value = publicUrlOf(env, name);
+  if (value === undefined) return undefined;
+  const url = new URL(value);
+  const host = /^[a-z0-9.-]+$/.test(url.hostname) || /^\[[0-9a-f:.]+\]$/.test(url.hostname);
+  if (!host || !/^(?:\/[A-Za-z0-9._~-]+)*\/?$/.test(url.pathname)) throw new StartError(name, "not_a_plain_address");
+  return value;
+}
 
 function required(env: Env, name: string, parse: (env: Env, name: string) => string | undefined): string {
   const value = parse(env, name);
@@ -185,7 +200,7 @@ export const PER_MINUTE = { anonymous: 600, signedIn: 600 } as const;
 export function remoteSettings(env: Env = process.env): RemoteSettings {
   const port = whole(env, "PORT", 8080, 0, 65535, "not_a_port");
   const host = read(env, "HOST") ?? "127.0.0.1";
-  const publicUrl = required(env, "MCP_PUBLIC_URL", publicUrlOf);
+  const publicUrl = required(env, "MCP_PUBLIC_URL", ownAddressOf);
   const issuer = required(env, "MCP_ISSUER", publicUrlOf);
   const issuerMetadataUrl = plainUrl(env, "MCP_ISSUER_METADATA_URL", "inside");
   const allowedOrigins = origins(env, "MCP_ALLOWED_ORIGINS");

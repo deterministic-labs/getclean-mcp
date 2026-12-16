@@ -894,6 +894,13 @@ describe("the command", () => {
 
 describe("the settings", () => {
   const base = { MCP_PUBLIC_URL: PUBLIC, MCP_ISSUER: ISSUER };
+  it("takes the server's own address in each plain form", () => {
+    for (const address of ["https://mcp.test/mcp", "https://mcp.test/", "https://mcp.test", "https://mcp.test/a-b_c.d~e/mcp/", "https://mcp.test:8443/v1/mcp", "http://127.0.0.1:8080/mcp", "http://[::1]:8080/mcp", "https://xn--mnchen-3ya.test/mcp"]) {
+      expect(remoteSettings({ ...base, MCP_PUBLIC_URL: address }).publicUrl, address).toBe(address);
+    }
+    // The issuer's address is the issuer's own and stands in no command: it keeps the wider rule.
+    expect(remoteSettings({ ...base, MCP_ISSUER: "https://auth.test/realms/a%20b" }).issuer).toBe("https://auth.test/realms/a%20b");
+  });
   it("has its defaults", () => {
     expect(remoteSettings(base)).toEqual({ port: 8080, host: "127.0.0.1", publicUrl: PUBLIC, issuer: ISSUER, allowedOrigins: [], anonymousPerMinute: 600, signedInPerMinute: 600, trustProxy: false, requireAtJwt: false });
   });
@@ -916,6 +923,15 @@ describe("the settings", () => {
     [{ MCP_ISSUER: "https://auth.test/realms/labs?x=1" }, "MCP_ISSUER", "not_plain"],
     [{ MCP_ISSUER: "https://user:pass@auth.test/realms/labs" }, "MCP_ISSUER", "not_plain"],
     [{ MCP_PUBLIC_URL: "https://MCP.test/mcp" }, "MCP_PUBLIC_URL", "not_canonical"],
+    // The server's own address stands in links and in commands for a shell: nothing in it is more than a name.
+    [{ MCP_PUBLIC_URL: "https://mcp.test//elsewhere.test/mcp" }, "MCP_PUBLIC_URL", "not_a_plain_address"],
+    [{ MCP_PUBLIC_URL: "https://mcp.test/$(id)/mcp" }, "MCP_PUBLIC_URL", "not_a_plain_address"],
+    [{ MCP_PUBLIC_URL: "https://mcp.test/a;b/mcp" }, "MCP_PUBLIC_URL", "not_a_plain_address"],
+    [{ MCP_PUBLIC_URL: "https://mcp.test/a|b&c/mcp" }, "MCP_PUBLIC_URL", "not_a_plain_address"],
+    [{ MCP_PUBLIC_URL: "https://mcp.test/a%20b/mcp" }, "MCP_PUBLIC_URL", "not_a_plain_address"],
+    [{ MCP_PUBLIC_URL: "https://mcp.test/it's/mcp" }, "MCP_PUBLIC_URL", "not_a_plain_address"],
+    [{ MCP_PUBLIC_URL: "https://a`id`.test/mcp" }, "MCP_PUBLIC_URL", "not_a_plain_address"],
+    [{ MCP_PUBLIC_URL: "https://a$b.test/mcp" }, "MCP_PUBLIC_URL", "not_a_plain_address"],
     [{ MCP_ALLOWED_ORIGINS: "https://a.test/path" }, "MCP_ALLOWED_ORIGINS", "not_an_origin"],
     [{ MCP_ALLOWED_ORIGINS: "null" }, "MCP_ALLOWED_ORIGINS", "not_an_origin"],
     [{ PORT: "70000" }, "PORT", "not_a_port"],

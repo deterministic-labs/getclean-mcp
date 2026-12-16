@@ -324,7 +324,7 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
   });
   // What the door answers to anyone, the page with its type face, the card and the icon's pictures, is counted for each address.
   const fixedLimit = new MinuteLimit(settings.anonymousPerMinute ?? PER_MINUTE.anonymous, now);
-  const cardPath = `${mcpPath}${CARD_SUFFIX}`;
+  const cardPath = `${mcpPath === "/" ? "" : mcpPath}${CARD_SUFFIX}`;
   /**
    * The server's card: what a host or a registry can read of the server before it connects. It says what
    * `server/discover` says once a host is connected, and it names the icon's pictures by their addresses at this door.
@@ -542,13 +542,20 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     const method = request.method.toUpperCase();
     if (path === mcpPath) {
       record.route = "mcp";
-      // A human who opens the server's address in a browser asks for a page and for no stream of the protocol: the
-      // page is one step up.
+      if (method !== "GET" && method !== "HEAD") return mcp(request, connection, state);
+      // A human who opens the server's address in a browser asks for a page and for no stream of the protocol. The
+      // page is one step up, or right here where the server's address is the root of its origin. A client of the
+      // protocol gets the protocol's answer. The 2 differ by what each says it takes, and a cache has to know that.
       const accept = request.headers.get("accept") ?? "";
-      if ((method === "GET" || method === "HEAD") && accept.includes("text/html") && !accept.includes("text/event-stream")) {
-        return new Response(null, { status: 303, headers: { location: "/" } });
-      }
-      return mcp(request, connection, state);
+      const browser = accept.includes("text/html") && !accept.includes("text/event-stream");
+      let answer: Response;
+      if (!browser) answer = await mcp(request, connection, state);
+      else if (mcpPath === "/") {
+        record.route = "page";
+        answer = fixed(request, connection, record, home, homeHeaders);
+      } else answer = new Response(null, { status: 303, headers: { location: "/" } });
+      answer.headers.append("vary", "Accept");
+      return answer;
     }
     if (path === "/") {
       record.route = "page";
@@ -667,6 +674,9 @@ async function serveNode(door: RemoteDoor, req: IncomingMessage, res: ServerResp
   }
 }
 
+/** What a node:http server calls for each request, to serve it through a door. */
+export const listenerFor = (door: RemoteDoor) => (req: IncomingMessage, res: ServerResponse): void => void serveNode(door, req, res);
+
 /**
  * How long the server keeps a connection open after its last response. A front that passes requests on keeps its
  * connections to the server for some time and sends the next request on one of them: a common default is 2 minutes.
@@ -723,13 +733,14 @@ export async function serveRemote(env: NodeJS.ProcessEnv = process.env): Promise
   // The answers still being written, so that a stop closes no connection in the middle of one.
   const open = new Set<ServerResponse>();
   let drained: (() => void) | undefined;
+  const listener = listenerFor(door);
   const server = createServer((req, res) => {
     open.add(res);
     res.once("close", () => {
       open.delete(res);
       if (open.size === 0) drained?.();
     });
-    void serveNode(door, req, res);
+    listener(req, res);
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;
   try {

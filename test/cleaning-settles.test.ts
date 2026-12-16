@@ -171,8 +171,51 @@ describe("texts made at random from the marks that matter", () => {
         const once = cleanText(text, markdown);
         const twice = cleanText(once.text, markdown);
         if ((twice.removed !== 0 || twice.text !== once.text) && failed.length < 5) failed.push(`${markdown ? "markdown" : "text"} ${JSON.stringify(text)} -> ${JSON.stringify(once.text)}`);
+        // What the cleaning says it took out is what left the text, counted in characters.
+        const left = Array.from(text).length - Array.from(once.text).length;
+        if (once.removed !== left && failed.length < 5) failed.push(`${markdown ? "markdown" : "text"} ${JSON.stringify(text)}: says ${once.removed}, and ${left} left`);
       }
     }
     expect(failed).toEqual([]);
   }, 300_000);
+});
+
+describe("the number of rounds, as the changelog names it", () => {
+  it("keeps a comment in code as code through 4 layers, and takes it out from 5 layers on", () => {
+    for (const count of [2, 3, 4]) expect(settled(layers(count) + IN_CODE), `${count} layers`).toContain("`<!-- in code -->`");
+    expect(settled(layers(5) + IN_CODE)).not.toContain("in code");
+    expect(ROUNDS).toBe(4);
+  });
+  it("leaves a text of more layers done after one cleaning, also where a definition comes to stand free at its end", () => {
+    const text = `${layers(5)}\n\n\`<!-- [x] -->\`\n\n[x]: # (words that no reader sees)\n`;
+    const cleaned = settled(text, true);
+    expect(cleaned).not.toContain("no reader sees");
+    expect(cleaned.endsWith("\n\n``\n\n")).toBe(true);
+  });
+});
+
+describe("a span of code in a text whose lines end in a carriage return and a line feed", () => {
+  it("ends with its paragraph, so a comment after the empty line is no code and is taken out", () => {
+    expect(settled("Use `x\r\n\r\n<!-- words that no reader sees -->`\r\n", true)).toBe("Use `x\r\n\r\n`\r\n");
+  });
+});
+
+describe("a variation selector", () => {
+  it("stays after a letter whose form it picks: an ideograph's, an emoji's, a Mongolian letter's", () => {
+    for (const text of ["葛\u{e0100}城市", "\u2764\ufe0f", "\u1820\u180b", "\u1820\u180f"]) expect(removeInvisible(text), JSON.stringify(text)).toEqual({ text, removed: 0 });
+  });
+  it("is taken out where no letter stands before it, and a second one after the first", () => {
+    for (const selector of ["\u{e0100}", "\ufe0f", "\u180b", "\u180f"]) {
+      expect(removeInvisible(`${selector}a`), JSON.stringify(selector)).toEqual({ text: "a", removed: 1 });
+      expect(removeInvisible(`a${selector}${selector}`), JSON.stringify(selector)).toEqual({ text: `a${selector}`, removed: 1 });
+    }
+  });
+});
+
+describe("what the cleaning says it took out", () => {
+  it("counts the line feed that goes with a definition's line", () => {
+    expect(cleanText("a\n\n[//]: # (x)\n\nb", true)).toEqual({ text: "a\n\n\nb", removed: 12 });
+    expect(cleanText("a\n\n[//]: # (x)\n[//]: # (y)\n\nb", true)).toEqual({ text: "a\n\n\nb", removed: 24 });
+    expect(cleanText("[//]: # (x)", true)).toEqual({ text: "", removed: 11 });
+  });
 });
