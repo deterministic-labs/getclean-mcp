@@ -4,6 +4,7 @@ import { GetCleanError, GetCleanTimeoutError } from "getclean";
 import { Api, type Caller, CALL_SECONDS, FileNotAllowed } from "./api.js";
 import thirdParty from "./generated/third-party.json" with { type: "json" };
 import toolList from "./generated/tool-list.json" with { type: "json" };
+import { embeddedIcons } from "./icons.js";
 import { shapeProblem, shapeResponse, type Shaped } from "./result.js";
 import toolMapJson from "./tool-map.json" with { type: "json" };
 import { timeLimit, type Door, type Json, type JsonObject, type Marks, type Tool, type ToolDefinition, type ToolMap } from "./types.js";
@@ -36,7 +37,14 @@ export function buildServer(settings: ServerSettings): Server {
   const offered = toolsFor(settings.door);
   const byName = new Map(offered.map(entry => [entry.tool.name, entry]));
   const server = new Server(
-    { name: toolMap.server.name, title: toolMap.server.title, version: settings.version, description: toolMap.server.description, websiteUrl: toolMap.server.website_url },
+    {
+      name: toolMap.server.name,
+      title: toolMap.server.title,
+      version: settings.version,
+      description: toolMap.server.description,
+      websiteUrl: toolMap.server.website_url,
+      icons: embeddedIcons(),
+    },
     {
       capabilities: { tools: {} },
       instructions: toolMap.instructions,

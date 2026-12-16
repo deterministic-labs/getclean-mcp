@@ -3,6 +3,7 @@
 // Before the protocol sees a request, the door checks its origin and its credential,
 // and it limits the requests that carry no credential.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
@@ -10,11 +11,23 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { createMcpHandler, DEFAULT_MAX_REQUEST_BODY_SIZE, getOAuthProtectedResourceMetadataUrl, readRequestBody } from "@modelcontextprotocol/server";
 import { Api, type Caller } from "./api.js";
+import { linkedIcons, pictureAt } from "./icons.js";
 import { keyCaller } from "./local.js";
 import { remoteSettings, START_TEXTS, StartError, type RemoteSettings } from "./remote-settings.js";
 import { buildServer, toolMap, toolsFor } from "./server.js";
 import { isTokenForm, TokenCheck, type CheckedToken, type Refusal, type Unreachable } from "./token.js";
-import { VERSION } from "./version.js";
+import { REGISTRY_NAME, REPOSITORY, VERSION } from "./version.js";
+
+/**
+ * The versions of the protocol that the door answers and that the server's card names: the current revision, and the
+ * older handshake's revisions back to the one that brought this transport. A test asks the door for each.
+ */
+export const SERVED_VERSIONS: readonly string[] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"];
+
+/** The form of the server's card: its schema, its media type, and where it stands beside the server's address. */
+const CARD_SCHEMA = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json";
+const CARD_TYPE = "application/mcp-server-card+json";
+const CARD_SUFFIX = "/server-card";
 
 /** The 8 scopes that a human approves for this server, in the order of the consent page. A test holds them to the tool map. */
 export const SCOPES: readonly string[] = ["contents:model", "contents:fetch", "search:run", "jobs:cancel", "contents:read", "jobs:read", "search:read", "limits:read"];
@@ -49,7 +62,7 @@ export function standInResolver(apiKey: string): Resolver {
 /** One line of the log. Never a token, a key, an argument or any text of a source. */
 export interface LogLine {
   time: string;
-  route: "mcp" | "metadata" | "health" | "none";
+  route: "mcp" | "metadata" | "health" | "card" | "icon" | "none";
   http_method: string;
   method?: string;
   tool?: string;
@@ -306,6 +319,35 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     now,
   });
   const limit = new MinuteLimit(settings.anonymousPerMinute ?? 120, now);
+  // The card and the icon's pictures have a count of their own, so that a host's fetches of them take nothing from its calls.
+  const fixedLimit = new MinuteLimit(settings.anonymousPerMinute ?? 120, now);
+  const cardPath = `${mcpPath}${CARD_SUFFIX}`;
+  /**
+   * The server's card: what a host or a registry can read of the server before it connects. It says what
+   * `server/discover` says once a host is connected, and it names the icon's pictures by their addresses at this door.
+   */
+  const card = new TextEncoder().encode(
+    JSON.stringify({
+      $schema: CARD_SCHEMA,
+      name: REGISTRY_NAME,
+      version: VERSION,
+      description: toolMap.server.description,
+      title: toolMap.server.title,
+      websiteUrl: toolMap.server.website_url,
+      repository: REPOSITORY,
+      icons: linkedIcons(publicUrl.origin),
+      remotes: [{ type: "streamable-http", url: settings.publicUrl, supportedProtocolVersions: SERVED_VERSIONS }],
+    }),
+  );
+  /** The card can be read by a page in a browser, from any origin: it holds nothing that is not public. */
+  const cardHeaders = {
+    "content-type": CARD_TYPE,
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET",
+    "access-control-allow-headers": "Content-Type, If-None-Match",
+    "access-control-expose-headers": "ETag",
+    "cache-control": "public, max-age=3600",
+  };
   const signedInLimit = new MinuteLimit(settings.signedInPerMinute ?? 600, now);
   const perRequest = new AsyncLocalStorage<RequestState>();
   // The API names each answer by its `Request-Id`. The last one that a request saw is the answer it used.
@@ -445,6 +487,26 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     return serve(request, parsed, state, caller);
   }
 
+  /**
+   * An answer that is the same for everyone who asks: the card, or a picture of the icon. It names its bytes by an
+   * entity tag, and one who has them already and sends that tag gets 304 and no bytes.
+   */
+  function fixed(request: Request, connection: Connection, record: LogLine, bytes: Uint8Array, given: Record<string, string>, preflight = false): Response {
+    const method = request.method.toUpperCase();
+    if (preflight && method === "OPTIONS") return new Response(null, { status: 204, headers: given });
+    if (method !== "GET" && method !== "HEAD") return notAllowed(preflight ? "GET, HEAD, OPTIONS" : "GET, HEAD");
+    const wait = fixedLimit.take(clientAddress(request, connection));
+    if (wait !== undefined) {
+      record.answer = "too_many_requests";
+      return new Response(null, { status: 429, headers: { "retry-after": String(wait) } });
+    }
+    const tag = `"${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}"`;
+    const headers = { ...given, etag: tag };
+    const known = request.headers.get("if-none-match")?.split(",").map(one => one.trim().replace(/^W\//, "")) ?? [];
+    if (known.includes(tag) || known.includes("*")) return new Response(null, { status: 304, headers });
+    return new Response(method === "HEAD" ? null : (bytes as unknown as BodyInit), { status: 200, headers });
+  }
+
   function metadata(request: Request): Response {
     const method = request.method.toUpperCase();
     const open = { "access-control-allow-origin": "*" };
@@ -475,6 +537,21 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     if (path === "/healthz") {
       record.route = "health";
       return method === "GET" || method === "HEAD" ? new Response(null, { status: 200 }) : notAllowed("GET, HEAD");
+    }
+    if (path === cardPath) {
+      record.route = "card";
+      return fixed(request, connection, record, card, cardHeaders, true);
+    }
+    const picture = pictureAt(path);
+    if (picture) {
+      record.route = "icon";
+      return fixed(request, connection, record, picture.bytes, {
+        "content-type": picture.type,
+        "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff",
+        // A picture in SVG is a document to a browser that opens it: it may run nothing and load nothing.
+        ...(picture.type === "image/svg+xml" ? { "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" } : {}),
+      });
     }
     return new Response(null, { status: 404 });
   }

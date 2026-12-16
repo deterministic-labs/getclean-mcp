@@ -9,6 +9,38 @@
     "url": "https://github.com/deterministic-labs/getclean-mcp",
     "source": "github"
   },
+  "icons": [
+    {
+      "src": "https://mcp.getclean.ai/icons/getclean-48.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "48x48"
+      ]
+    },
+    {
+      "src": "https://mcp.getclean.ai/icons/getclean-96.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "96x96"
+      ]
+    },
+    {
+      "src": "https://mcp.getclean.ai/icons/getclean-light.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ],
+      "theme": "light"
+    },
+    {
+      "src": "https://mcp.getclean.ai/icons/getclean-dark.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ],
+      "theme": "dark"
+    }
+  ],
   "remotes": [
     {
       "type": "streamable-http",

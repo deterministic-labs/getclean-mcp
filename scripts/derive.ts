@@ -179,6 +179,24 @@ export function bytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
 }
 
+/**
+ * The pictures of the server's icon, as scripts/make-icons.sh makes them in assets/icons.
+ * The first one is the mark on its own square, which fits every background: a host that takes one icon takes this one.
+ */
+const ICONS: { file: string; type: string; sizes: string[]; theme?: "light" | "dark" }[] = [
+  { file: "getclean-48.png", type: "image/png", sizes: ["48x48"] },
+  { file: "getclean-96.png", type: "image/png", sizes: ["96x96"] },
+  { file: "getclean-light.svg", type: "image/svg+xml", sizes: ["any"], theme: "light" },
+  { file: "getclean-dark.svg", type: "image/svg+xml", sizes: ["any"], theme: "dark" },
+];
+const FAVICON = { file: "favicon.ico", type: "image/x-icon" };
+
+/** Each picture with its bytes in base64, for the code. */
+export function pictures(): { icons: (typeof ICONS[number] & { base64: string })[]; favicon: typeof FAVICON & { base64: string } } {
+  const read = (file: string) => readFileSync(resolve(root, "assets/icons", file)).toString("base64");
+  return { icons: ICONS.map(icon => ({ ...icon, base64: read(icon.file) })), favicon: { ...FAVICON, base64: read(FAVICON.file) } };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { map, definitions } = deriveAll();
   const target = resolve(root, "src/generated/tool-list.json");
@@ -188,6 +206,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   // Which operations take the key for a repeated call, read from the contract's own parameters.
   const keyed = [...deriveAll().ops.values()].filter(operation => operation.idempotencyKey).map(operation => operation.id).sort();
   writeFileSync(resolve(root, "src/generated/keyed-operations.json"), JSON.stringify(keyed, null, 2) + "\n");
+  writeFileSync(resolve(root, "src/generated/icons.json"), JSON.stringify(pictures(), null, 2) + "\n");
   const remote = definitions.filter((_, index) => map.tools[index]!.doors.includes("remote"));
   for (const entry of definitions) console.log(`${entry.name.padEnd(22)} input schema ${String(bytes(entry.inputSchema)).padStart(5)} bytes, whole ${String(bytes(entry)).padStart(5)}`);
   console.log(`the remote door's list: ${remote.length} tools, ${bytes(remote)} bytes`);

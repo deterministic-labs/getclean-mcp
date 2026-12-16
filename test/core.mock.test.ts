@@ -5,6 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Api } from "../src/api.js";
+import { embeddedIcons } from "../src/icons.js";
 import { buildServer, definitions, GATEWAY_ERROR, GATEWAY_TIMEOUT, toolMap } from "../src/server.js";
 import type { JsonObject } from "../src/types.js";
 
@@ -86,7 +87,7 @@ describe("the list of tools, as a host gets it", () => {
     }
   });
   it("says its name, its title and its instructions", async () => {
-    expect(client.getServerVersion()).toMatchObject({ name: "getclean", title: "getclean" });
+    expect(client.getServerVersion()).toMatchObject({ name: "getclean", title: "getclean", icons: embeddedIcons() });
     expect(client.getInstructions()).toBe(toolMap.instructions);
   });
 });
