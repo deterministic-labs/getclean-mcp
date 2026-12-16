@@ -173,6 +173,14 @@ export function apiAddress(env: Env = process.env): string | undefined {
   return value;
 }
 
+/**
+ * How many requests a minute the door serves if no setting says otherwise: to one address, of what it serves to
+ * anyone, and to one signed in human, of the protocol. A browser asks up to 8 times for one view of the page, for
+ * the page itself, its type face and its icon. So the first number lets some 75 humans behind one address open the
+ * page in the same minute.
+ */
+export const PER_MINUTE = { anonymous: 600, signedIn: 600 } as const;
+
 /** Reads every setting. Throws a `StartError` for the first that is wrong. */
 export function remoteSettings(env: Env = process.env): RemoteSettings {
   const port = whole(env, "PORT", 8080, 0, 65535, "not_a_port");
@@ -186,8 +194,8 @@ export function remoteSettings(env: Env = process.env): RemoteSettings {
   if (clientId !== undefined && clientSecret === undefined) throw new StartError("MCP_INTROSPECTION_CLIENT_SECRET", "needs_its_pair");
   if (clientId === undefined && clientSecret !== undefined) throw new StartError("MCP_INTROSPECTION_CLIENT_ID", "needs_its_pair");
   const standInApiKey = read(env, "MCP_STAND_IN_API_KEY");
-  const anonymousPerMinute = whole(env, "MCP_ANONYMOUS_PER_MINUTE", 120, 1, Number.MAX_SAFE_INTEGER, "not_a_count");
-  const signedInPerMinute = whole(env, "MCP_SIGNED_IN_PER_MINUTE", 600, 1, Number.MAX_SAFE_INTEGER, "not_a_count");
+  const anonymousPerMinute = whole(env, "MCP_ANONYMOUS_PER_MINUTE", PER_MINUTE.anonymous, 1, Number.MAX_SAFE_INTEGER, "not_a_count");
+  const signedInPerMinute = whole(env, "MCP_SIGNED_IN_PER_MINUTE", PER_MINUTE.signedIn, 1, Number.MAX_SAFE_INTEGER, "not_a_count");
   const trustProxy = onOrOff(env, "MCP_TRUST_PROXY");
   const requireAtJwt = onOrOff(env, "MCP_REQUIRE_AT_JWT");
   const apiBaseUrl = apiAddress(env);

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { pictures } from "../scripts/derive.js";
 import { embeddedIcons, FAVICON_PATH, ICONS_PATH, linkedIcons } from "../src/icons.js";
 import { createRemoteDoor, SERVED_VERSIONS } from "../src/remote.js";
+import { PER_MINUTE } from "../src/remote-settings.js";
 import { toolMap } from "../src/server.js";
 import type { JsonObject } from "../src/types.js";
 import { VERSION } from "../src/version.js";
@@ -99,7 +100,7 @@ describe("the icon's pictures at the remote door", () => {
   it("are counted for each address, and the count takes nothing from the requests of the protocol", async () => {
     const lines: JsonObject[] = [];
     const theDoor = door(line => lines.push(line as JsonObject));
-    for (let asked = 0; asked < 120; asked++) expect((await ask("/favicon.ico", {}, theDoor)).status).toBe(200);
+    for (let asked = 0; asked < PER_MINUTE.anonymous; asked++) expect((await ask("/favicon.ico", {}, theDoor)).status).toBe(200);
     const refused = await ask("/favicon.ico", {}, theDoor);
     expect([refused.status, Number(refused.headers.get("retry-after")) > 0]).toEqual([429, true]);
     expect(lines.at(-1)).toMatchObject({ route: "icon", status: 429, answer: "too_many_requests" });

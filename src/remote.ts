@@ -14,7 +14,7 @@ import { Api, type Caller } from "./api.js";
 import { linkedIcons, pictureAt } from "./icons.js";
 import { keyCaller } from "./local.js";
 import { fontAt, page, PAGE_POLICY } from "./page.js";
-import { remoteSettings, START_TEXTS, StartError, type RemoteSettings } from "./remote-settings.js";
+import { PER_MINUTE, remoteSettings, START_TEXTS, StartError, type RemoteSettings } from "./remote-settings.js";
 import { buildServer, toolMap, toolsFor } from "./server.js";
 import { isTokenForm, TokenCheck, type CheckedToken, type Refusal, type Unreachable } from "./token.js";
 import { REGISTRY_NAME, REPOSITORY, VERSION } from "./version.js";
@@ -322,8 +322,8 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     fetch: outbound,
     now,
   });
-  // What the door answers to anyone, the card and the icon's pictures, is counted for each address.
-  const fixedLimit = new MinuteLimit(settings.anonymousPerMinute ?? 120, now);
+  // What the door answers to anyone, the page with its type face, the card and the icon's pictures, is counted for each address.
+  const fixedLimit = new MinuteLimit(settings.anonymousPerMinute ?? PER_MINUTE.anonymous, now);
   const cardPath = `${mcpPath}${CARD_SUFFIX}`;
   /**
    * The server's card: what a host or a registry can read of the server before it connects. It says what
@@ -360,7 +360,7 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
     "access-control-expose-headers": "ETag",
     "cache-control": "public, max-age=3600",
   };
-  const signedInLimit = new MinuteLimit(settings.signedInPerMinute ?? 600, now);
+  const signedInLimit = new MinuteLimit(settings.signedInPerMinute ?? PER_MINUTE.signedIn, now);
   const perRequest = new AsyncLocalStorage<RequestState>();
   // The API names each answer by its `Request-Id`. The last one that a request saw is the answer it used.
   const api = new Api({

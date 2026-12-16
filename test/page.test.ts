@@ -7,6 +7,7 @@ import { pageParts } from "../scripts/derive.js";
 import { FAVICON_PATH, ICONS_PATH } from "../src/icons.js";
 import { FONT_LICENCE_PATH, FONTS_PATH, PAGE_POLICY, USES } from "../src/page.js";
 import { createRemoteDoor, SERVED_VERSIONS } from "../src/remote.js";
+import { PER_MINUTE } from "../src/remote-settings.js";
 import { toolsFor } from "../src/server.js";
 import { VERSION } from "../src/version.js";
 
@@ -141,11 +142,22 @@ describe("the page at the door's own address", () => {
     expect(lists["Researched with getclean"]).toEqual(["search", "the part that matters", "highlights", "citations", "tables", "images"]);
   });
 
-  it("is counted with the card and the pictures for one address, and never for a signed in request", async () => {
+  it("is counted with its type face, the card and the pictures for one address", async () => {
     const theDoor = door(2);
     expect([(await ask("/", {}, theDoor)).status, (await ask(`${FONTS_PATH}ibm-plex-sans-400.woff2`, {}, theDoor)).status]).toEqual([200, 200]);
     const third = await ask("/", {}, theDoor);
     expect([third.status, third.headers.get("retry-after")]).toEqual([429, expect.stringMatching(/^\d+$/)]);
+  });
+
+  it("can be opened in one minute by 50 humans behind one address, with the count as it is set by itself", async () => {
+    // One view of the page asks for the page and for each thing of the door that the page names to a browser.
+    const html = await pageText();
+    const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+    const view = new Set(["/", ...all(style, /url\(([^)]+)\)/g).map(match => match[1]!), ...all(html, /<link rel="icon" href="([^"]+)"/g).map(match => match[1]!)]);
+    expect(view.size).toBe(8);
+    expect(PER_MINUTE.anonymous / view.size).toBeGreaterThanOrEqual(50);
+    const theDoor = door();
+    for (let human = 0; human < 50; human++) for (const path of view) expect((await ask(path, {}, theDoor)).status, `${human} ${path}`).toBe(200);
   });
 });
 

@@ -895,7 +895,7 @@ describe("the command", () => {
 describe("the settings", () => {
   const base = { MCP_PUBLIC_URL: PUBLIC, MCP_ISSUER: ISSUER };
   it("has its defaults", () => {
-    expect(remoteSettings(base)).toEqual({ port: 8080, host: "127.0.0.1", publicUrl: PUBLIC, issuer: ISSUER, allowedOrigins: [], anonymousPerMinute: 120, signedInPerMinute: 600, trustProxy: false, requireAtJwt: false });
+    expect(remoteSettings(base)).toEqual({ port: 8080, host: "127.0.0.1", publicUrl: PUBLIC, issuer: ISSUER, allowedOrigins: [], anonymousPerMinute: 600, signedInPerMinute: 600, trustProxy: false, requireAtJwt: false });
   });
   it("reads every setting", () => {
     const secret = fresh("");
