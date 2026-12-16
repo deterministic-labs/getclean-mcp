@@ -52,7 +52,7 @@ export interface Tool {
 
 export interface ToolMap {
   contract_version: string;
-  server_texts: Record<"characters_removed" | "unknown_argument" | "required_argument" | "file_not_allowed" | "out_of_time" | "api_unreachable" | "unknown_tool" | "no_key", string>;
+  server_texts: Record<"characters_removed" | "unknown_argument" | "required_argument" | "file_not_allowed" | "out_of_time" | "api_unreachable" | "unknown_tool" | "text_withheld" | "no_key", string>;
   server: { name: string; title: string; description: string; website_url: string };
   instructions: string;
   tools: Tool[];

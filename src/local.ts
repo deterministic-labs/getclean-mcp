@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { delimiter, isAbsolute } from "node:path";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { Api, type Caller } from "./api.js";
+import { createCleaner } from "./cleaner.js";
 import { apiAddress, START_TEXTS, StartError } from "./remote-settings.js";
 import { buildServer } from "./server.js";
 import { VERSION } from "./version.js";
@@ -45,5 +46,7 @@ export function startLocal(env: NodeJS.ProcessEnv = process.env): ReturnType<typ
 export function serveLocal(settings: LocalSettings = localSettings()): ReturnType<typeof serveStdio> {
   const api = new Api({ baseUrl: settings.baseUrl, version: VERSION });
   const caller = settings.apiKey ? keyCaller(settings.apiKey) : undefined;
-  return serveStdio(() => buildServer({ door: "local", api, caller, version: VERSION, uploadDirs: settings.uploadDirs }));
+  // One reader of sources' texts for the door's whole life. It starts its worker at the first text that needs one.
+  const cleaner = createCleaner();
+  return serveStdio(() => buildServer({ door: "local", api, caller, version: VERSION, uploadDirs: settings.uploadDirs, read: cleaner.read }));
 }

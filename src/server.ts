@@ -5,6 +5,7 @@ import { Api, type Caller, CALL_SECONDS, FileNotAllowed } from "./api.js";
 import thirdParty from "./generated/third-party.json" with { type: "json" };
 import toolList from "./generated/tool-list.json" with { type: "json" };
 import { embeddedIcons } from "./icons.js";
+import type { Reader } from "./clean.js";
 import { shapeProblem, shapeResponse, type Shaped } from "./result.js";
 import toolMapJson from "./tool-map.json" with { type: "json" };
 import { timeLimit, type Door, type Json, type JsonObject, type Marks, type Tool, type ToolDefinition, type ToolMap } from "./types.js";
@@ -24,6 +25,8 @@ export interface ServerSettings {
   now?: () => number;
   /** The server's own time limit for one call, in seconds. */
   callSeconds?: number;
+  /** What reads a source's text to find what no reader sees. A door has one for its whole life. */
+  read: Reader;
 }
 
 /** How long a host can keep the list. It is the same for everyone who asks. */
@@ -68,7 +71,7 @@ export function buildServer(settings: ServerSettings): Server {
         now: (settings.now ?? Date.now)(),
         uploadDirs: settings.uploadDirs ?? [],
       });
-      return result(shapeResponse(entry.tool, response, marks, toolMap));
+      return result(await shapeResponse(entry.tool, response, marks, toolMap, settings.read));
     } catch (error) {
       return result(shapeFailure(error, deadline.signal.aborted));
     } finally {

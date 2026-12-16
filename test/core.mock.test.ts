@@ -8,6 +8,7 @@ import { Api } from "../src/api.js";
 import { embeddedIcons } from "../src/icons.js";
 import { buildServer, definitions, GATEWAY_ERROR, GATEWAY_TIMEOUT, toolMap } from "../src/server.js";
 import type { JsonObject } from "../src/types.js";
+import { inPlace } from "./reading.js";
 
 const MOCK = process.env["GETCLEAN_MOCK_URL"] ?? "http://127.0.0.1:8787";
 const CNT = "cnt_3Fk9abCdEfGhIjKlMnOpQr";
@@ -38,7 +39,7 @@ const seam: typeof fetch = async (input, init) => {
 
 const api = new Api({ baseUrl: MOCK, version: "0.0.0-test", fetch: seam });
 const caller = { credential: "test-key", identity: "key-1" };
-const handler = createMcpHandler(() => buildServer({ door: "remote", api, caller, version: "0.0.0-test", now: () => 1_800_000_000_000 }));
+const handler = createMcpHandler(() => buildServer({ read: inPlace, door: "remote", api, caller, version: "0.0.0-test", now: () => 1_800_000_000_000 }));
 
 async function connect(mode: "modern" | "legacy"): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL("http://test.local/mcp"), { fetch: (url, init) => handler.fetch(new Request(url, init)) });
@@ -205,7 +206,7 @@ describe("each tool calls its operation with what the caller filled and what the
       } else if (request.body) expect(JSON.parse(request.body)).toEqual(expected);
     });
   }
-  it("has a call for each of the 19 tools in this file", () => {
+  it("has a call for each of the 19 tools in this file", async () => {
     const covered = new Set(["web_search", "web_fetch", "get_citations", "get_highlights", "get_tables", "get_blocks", "get_job", "parse_document", ...plain.map(entry => entry[0])]);
     expect([...covered].sort()).toEqual(toolMap.tools.filter(tool => tool.doors.includes("remote")).map(tool => tool.name).sort());
   });
@@ -214,7 +215,7 @@ describe("each tool calls its operation with what the caller filled and what the
 describe("the server's own failures, and its name in a result", () => {
   const failing = (fetchLike: typeof fetch, callSeconds?: number) => {
     const broken = new Api({ baseUrl: "http://api.test", version: "0.0.0-test", fetch: fetchLike });
-    const own = createMcpHandler(() => buildServer({ door: "remote", api: broken, caller, version: "0.0.0-test", callSeconds }));
+    const own = createMcpHandler(() => buildServer({ read: inPlace, door: "remote", api: broken, caller, version: "0.0.0-test", callSeconds }));
     const transport = new StreamableHTTPClientTransport(new URL("http://test.local/mcp"), { fetch: (url, init) => own.fetch(new Request(url, init)) });
     return { transport };
   };

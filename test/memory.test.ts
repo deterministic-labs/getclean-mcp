@@ -4,6 +4,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import type { Api } from "../src/api.js";
 import { buildServer } from "../src/server.js";
+import { inPlace } from "./reading.js";
 
 const collect = (globalThis as { gc?: () => void }).gc;
 
@@ -17,13 +18,13 @@ async function heapInUse(): Promise<number> {
 }
 
 describe("after a call has ended", () => {
-  it("the workers of these tests can ask for a collection", () => {
+  it("the workers of these tests can ask for a collection", async () => {
     expect(collect).toBeTypeOf("function");
   });
   it("the server keeps nothing of it: 20,000 calls leave less than 8 MB behind", async () => {
     // The API is this object: it answers at once.
     const api = { call: async () => ({ balance: { amount: "1.00", currency: "USD" }, request_id: "req_test" }) } as unknown as Api;
-    const handler = createMcpHandler(() => buildServer({ door: "remote", api, caller: { credential: "k", identity: "key:k" }, version: "0.0.0-test" }));
+    const handler = createMcpHandler(() => buildServer({ read: inPlace, door: "remote", api, caller: { credential: "k", identity: "key:k" }, version: "0.0.0-test" }));
     const call = async () => {
       const answer = await handler.fetch(new Request("http://test.local/mcp", {
         method: "POST",

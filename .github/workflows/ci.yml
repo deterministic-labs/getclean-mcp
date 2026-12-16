@@ -122,6 +122,8 @@ jobs:
           test "$actual" = "$expected" || { echo "::error::getclean-mcp --version printed '$actual', and package.json says $expected."; exit 1; }
       - name: The local door lists the tool map's tools over stdio
         run: pnpm exec tsx scripts/check-local-door.ts "$RUNNER_TEMP/user/node_modules/.bin/getclean-mcp"
+      - name: The installed package reads a source's text, in its worker and with its own dependencies
+        run: pnpm exec tsx scripts/check-reader.ts "$RUNNER_TEMP/user/node_modules/getclean-mcp"
 
   mock:
     name: Tests against the mock of the API

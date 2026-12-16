@@ -11,6 +11,8 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { createMcpHandler, DEFAULT_MAX_REQUEST_BODY_SIZE, getOAuthProtectedResourceMetadataUrl, readRequestBody } from "@modelcontextprotocol/server";
 import { Api, type Caller } from "./api.js";
+import type { Reader } from "./clean.js";
+import { createCleaner } from "./cleaner.js";
 import { linkedIcons, pictureAt } from "./icons.js";
 import { keyCaller } from "./local.js";
 import { fontAt, page, PAGE_POLICY } from "./page.js";
@@ -99,6 +101,8 @@ export interface DoorSettings {
   fetch?: typeof fetch;
   now?: () => number;
   log?: (line: LogLine) => void;
+  /** What reads a source's text to find what no reader sees. Without one the door reads in a worker of its own. */
+  read?: Reader;
 }
 
 /** What the mount knows of the connection that a request came on. */
@@ -374,7 +378,10 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
       return response;
     },
   });
-  const handler = createMcpHandler(() => buildServer({ door: "remote", api, version: VERSION, caller: perRequest.getStore()?.caller, now }), {
+  // One reader of sources' texts for the door's whole life. It starts its worker at the first text that needs one.
+  const cleaner = settings.read ? undefined : createCleaner();
+  const read = settings.read ?? cleaner!.read;
+  const handler = createMcpHandler(() => buildServer({ door: "remote", api, version: VERSION, caller: perRequest.getStore()?.caller, now, read }), {
     maxRequestBodySize: MAX_BODY,
   });
   const running = new Running();
@@ -623,6 +630,7 @@ export function createRemoteDoor(settings: DoorSettings): RemoteDoor {
       closing = true;
       await running.idle();
       await handler.close();
+      await cleaner?.close();
     },
   };
 }

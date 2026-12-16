@@ -8,7 +8,8 @@
     "out_of_time": "The call did not finish in time. Sent again within 10 minutes, it returns the first response and is charged once.",
     "api_unreachable": "The getclean API could not be reached. The call can be sent again.",
     "unknown_tool": "This server has no tool of that name.",
-    "no_key": "No API key is set. Set `GETCLEAN_API_KEY` and start the server again."
+    "no_key": "No API key is set. Set `GETCLEAN_API_KEY` and start the server again.",
+    "text_withheld": "A text of this response was withheld whole. The server could not read it to its end, so it could not tell which of its words a reader sees. `get_section` reads a source in smaller parts."
   },
   "server": {
     "name": "getclean",

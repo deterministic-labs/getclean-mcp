@@ -1,5 +1,5 @@
 // How a response of the API becomes a result that a model reads: one text of JSON, with the API's own names.
-import { cleanMarked } from "./clean.js";
+import { cleanMarked, type Reader } from "./clean.js";
 import { renameOperations } from "./names.js";
 import type { Json, JsonObject, Marks, Tool, ToolMap } from "./types.js";
 
@@ -32,10 +32,11 @@ export function shortForm(contents: JsonObject, map: ToolMap): JsonObject {
   return out;
 }
 
-function clean(target: JsonObject, marks: Marks | undefined, map: ToolMap): void {
-  const removed = cleanMarked(target, marks);
-  if (removed > 0 && Array.isArray(target["notices"])) {
-    target["notices"].push({ code: "characters_removed", message: map.server_texts.characters_removed });
+async function clean(target: JsonObject, marks: Marks | undefined, map: ToolMap, read: Reader): Promise<void> {
+  const taken = await cleanMarked(target, marks, read);
+  if (taken.removed > 0 && Array.isArray(target["notices"])) {
+    // A text that was withheld whole is the heavier news, so the notice says that.
+    target["notices"].push({ code: "characters_removed", message: taken.withheld > 0 ? map.server_texts.text_withheld : map.server_texts.characters_removed });
   }
 }
 
@@ -65,7 +66,7 @@ function failedWithNothing(job: Json | undefined): boolean {
   return isObject(job) && job["state"] === "failed" && job["contents_id"] === undefined;
 }
 
-export function shapeResponse(tool: Tool, body: Json, marksByOperation: Record<string, Marks>, map: ToolMap): Shaped {
+export async function shapeResponse(tool: Tool, body: Json, marksByOperation: Record<string, Marks>, map: ToolMap, read: Reader): Promise<Shaped> {
   const response = structuredClone(body);
   if (!isObject(response)) return { text: JSON.stringify(response), isError: false };
   const marks = marksByOperation[tool.operation];
@@ -75,13 +76,13 @@ export function shapeResponse(tool: Tool, body: Json, marksByOperation: Record<s
       if (!isObject(entry) || !isObject(entry["contents"])) continue;
       // The short form first: what is not passed on is not cleaned, and no notice speaks of it.
       entry["contents"] = shortForm(entry["contents"], map);
-      clean(entry["contents"], each, map);
+      await clean(entry["contents"], each, map, read);
     }
   } else if (tool.result === "upload_short" && isObject(response["contents"])) {
     response["contents"] = shortForm(response["contents"], map);
-    clean(response["contents"], below(marks, "contents"), map);
+    await clean(response["contents"], below(marks, "contents"), map, read);
   } else {
-    clean(response, marks, map);
+    await clean(response, marks, map, read);
   }
   renameOperations(response, marks, map.operation_names);
   const requestId = typeof response["request_id"] === "string" ? response["request_id"] : undefined;

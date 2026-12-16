@@ -91,6 +91,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/user" "$PWD"/package/getclean-mcp-*.tgz
           test "$("$RUNNER_TEMP/user/node_modules/.bin/getclean-mcp" --version)" = "${GITHUB_REF_NAME#v}"
           pnpm exec tsx scripts/check-local-door.ts "$RUNNER_TEMP/user/node_modules/.bin/getclean-mcp"
+          pnpm exec tsx scripts/check-reader.ts "$RUNNER_TEMP/user/node_modules/getclean-mcp"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
